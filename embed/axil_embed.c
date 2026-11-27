@@ -104,6 +104,7 @@ axil_auth_check(socket_t fd)
 }
 
 int  axil_post_chroot(void) { return on_axil_post_chroot(); }
+int  axil_accept(socket_t fd) { (void)fd; return 0; }
 void axil_update(unsigned long long dt) { (void)on_axil_update(dt); }
 void axil_command(socket_t fd, int argc, char *argv[]) { (void)on_axil_command(fd, argc, argv); }
 void axil_flush(socket_t fd, int argc, char *argv[]) { (void)on_axil_flush(fd, argc, argv); }
