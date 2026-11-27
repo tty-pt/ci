@@ -56,10 +56,16 @@ build_slice() {
 		-I"$sysroot/include" \
 		-c "$sysroot/xy_static_mods.c" -o "$BUILD_ROOT/$slice/xy_static_mods.o"
 
+	static_libs=""
+	for a in "$sysroot"/lib/lib*.a; do
+		if [ -f "$a" ] && [ ! -L "$a" ]; then
+			static_libs="$static_libs $a"
+		fi
+	done
 	libtool -static -o "$BUILD_ROOT/$slice/libappcore.a" \
 		"$BUILD_ROOT/$slice/axil_embed.o" \
 		"$BUILD_ROOT/$slice/xy_static_mods.o" \
-		"$sysroot"/lib/lib*.a
+		$static_libs
 }
 
 build_slice device ios-arm64 iphoneos -mios-version-min=16.0

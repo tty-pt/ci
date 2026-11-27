@@ -159,7 +159,7 @@ for tok in $EXT_SPECS; do
 	ext_root=$(dirname "$(dirname "$APP_DIR/$rel")")
 	[ -d "$ext_root/include" ] && COMMON_INCS="$COMMON_INCS -I$ext_root/include"
 done
-BASE_CFLAGS="-O2 -fPIC -fvisibility=hidden -Wall -Wextra $COMMON_INCS $GEN_CX_INCS $EXTRA_CFLAGS"
+BASE_CFLAGS="-O2 -fPIC -Wall -Wextra $COMMON_INCS $GEN_CX_INCS $EXTRA_CFLAGS"
 
 # Rewrite relative -I flags from module Makefiles relative to $mod_src_dir.
 resolve_mod_cflags() {
@@ -191,11 +191,12 @@ localize_reloc() {
 	if [ "$PLATFORM" = "iOS" ] || [ "$(uname -s)" = "Darwin" ]; then
 		printf '_xy_mem_%s\n' "$sym" > "$exports_file"
 		if [ "$keep_weak" -eq 1 ]; then
-			"$NM" -g -P "$@" | awk '$2=="W" && $1!="_xy_static_install_" {print $1}' >> "$exports_file"
+			"$NM" -m "$@" | awk '/weak external/ {print $NF}' | grep -v '^_xy_static_install_$' >> "$exports_file" || true
 			for es in $extra_syms; do
 				printf '_%s\n' "$es" >> "$exports_file"
 			done
 		fi
+		sort -u -o "$exports_file" "$exports_file"
 		"$LD" -r -exported_symbols_list "$exports_file" -o "$out_obj" "$@"
 	else
 		"$CC" -r -nostdlib -Wl,--no-gc-sections -o "$out_obj" "$@"
