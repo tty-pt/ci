@@ -113,46 +113,6 @@ on:
         required: false
         default: "ttypt"
         type: string
-      app_id:
-        description: "Mobile reverse-DNS application/bundle identifier (e.g. pt.tty.site)"
-        required: false
-        default: ""
-        type: string
-      app_name:
-        description: "Mobile display name (e.g. tty-pt)"
-        required: false
-        default: ""
-        type: string
-      mobile_mods:
-        description: "Mobile module profile path relative to repo root"
-        required: false
-        default: "mods.mobile.load"
-        type: string
-      mobile_boot:
-        description: "Static XY boot module name for mobile builds"
-        required: false
-        default: "core"
-        type: string
-      mobile_core_libs:
-        description: "Optional space-separated override list of external/* core C libs for mobile"
-        required: false
-        default: ""
-        type: string
-      mobile_assets_build:
-        description: "Optional shell command to build/sync mobile assets inside the app repo"
-        required: false
-        default: ""
-        type: string
-      mobile_seed_dir:
-        description: "Optional comma-separated seed directories relative to app repo"
-        required: false
-        default: ""
-        type: string
-      android_abis:
-        description: "Space-separated Android ABIs"
-        required: false
-        default: "arm64-v8a x86_64"
-        type: string
     secrets:
       HOST:
         required: false
@@ -221,16 +181,7 @@ jobs:
         run: echo "Shared test phase disabled"
 
   package:
-    if: >-
-      inputs.run_package && (
-        contains(format(',{0},', inputs.publish_to), ',deb,') ||
-        contains(format(',{0},', inputs.publish_to), ',apk,') ||
-        contains(format(',{0},', inputs.publish_to), ',pacman,') ||
-        contains(format(',{0},', inputs.publish_to), ',rpm,') ||
-        contains(format(',{0},', inputs.publish_to), ',openbsd,') ||
-        contains(format(',{0},', inputs.publish_to), ',brew,') ||
-        contains(format(',{0},', inputs.publish_to), ',winget,')
-      )
+    if: inputs.run_package && (contains(format(',{0},', inputs.publish_to), ',deb,') || contains(format(',{0},', inputs.publish_to), ',apk,') || contains(format(',{0},', inputs.publish_to), ',pacman,') || contains(format(',{0},', inputs.publish_to), ',rpm,') || contains(format(',{0},', inputs.publish_to), ',openbsd,') || contains(format(',{0},', inputs.publish_to), ',brew,') || contains(format(',{0},', inputs.publish_to), ',winget,'))
     needs: test
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image || null }}
@@ -501,25 +452,14 @@ jobs:
     secrets: inherit
 
   # Mobile apps (Android / iOS) share the reusable mobile.yml workflow.
-  # Triggered only when publish_to includes android and/or ios.
+  # Triggered only when publish_to includes android and/or ios; app metadata
+  # (@app-id, @app-name, @boot-mod, @seed-dir, @assets-build) is read from mods.mobile.load.
   mobile:
-    if: >-
-      inputs.run_package && (
-        contains(format(',{0},', inputs.publish_to), ',android,') ||
-        contains(format(',{0},', inputs.publish_to), ',ios,')
-      )
+    if: inputs.run_package && (contains(format(',{0},', inputs.publish_to), ',android,') || contains(format(',{0},', inputs.publish_to), ',ios,'))
     needs: test
     uses: tty-pt/ci/.github/workflows/mobile.yml@main
     with:
       name: ${{ inputs.name }}
-      app_id: ${{ inputs.app_id || format('pt.tty.{0}', inputs.name) }}
-      app_name: ${{ inputs.app_name || inputs.name }}
       platforms: ${{ inputs.publish_to }}
-      mods_load: ${{ inputs.mobile_mods }}
-      boot_mod: ${{ inputs.mobile_boot }}
-      core_libs: ${{ inputs.mobile_core_libs }}
-      assets_build: ${{ inputs.mobile_assets_build }}
-      seed_dir: ${{ inputs.mobile_seed_dir }}
-      android_abis: ${{ inputs.android_abis }}
       publish: ${{ inputs.run_publish }}
     secrets: inherit

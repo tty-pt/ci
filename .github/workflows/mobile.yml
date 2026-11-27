@@ -7,14 +7,6 @@ on:
         description: "Short app/artifact name (e.g. site)"
         required: true
         type: string
-      app_id:
-        description: "Reverse-DNS application/bundle identifier (e.g. pt.tty.site)"
-        required: true
-        type: string
-      app_name:
-        description: "Human-readable display name (e.g. tty-pt)"
-        required: true
-        type: string
       platforms:
         description: "Comma-separated mobile targets to build (android, ios)"
         required: false
@@ -24,31 +16,6 @@ on:
         description: "Module profile path relative to calling repo root"
         required: false
         default: "mods.mobile.load"
-        type: string
-      boot_mod:
-        description: "Static XY boot module name"
-        required: false
-        default: "core"
-        type: string
-      core_libs:
-        description: "Optional space-separated override list of external/* core C libs"
-        required: false
-        default: ""
-        type: string
-      assets_build:
-        description: "Optional shell command to build/sync assets inside the app repo"
-        required: false
-        default: ""
-        type: string
-      seed_dir:
-        description: "Optional comma-separated seed directories relative to app repo"
-        required: false
-        default: ""
-        type: string
-      android_abis:
-        description: "Space-separated Android ABIs"
-        required: false
-        default: "arm64-v8a x86_64"
         type: string
       publish:
         description: "Build signed release artifacts on v* tags when signing secrets are present"
@@ -96,9 +63,11 @@ jobs:
           ref: main
           path: ci
 
+      - name: Read app mobile metadata from mods.mobile.load
+        run: |
+          sh ci/scripts/read-mobile-meta.sh "$PWD/app/${{ inputs.mods_load }}" "${{ inputs.name }}" >> "$GITHUB_ENV"
+
       - name: Initialize required mobile submodules
-        env:
-          CORE_LIBS: ${{ inputs.core_libs }}
         run: |
           APP_DIR="$PWD/app" MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" \
             sh ci/scripts/init-mobile-submodules.sh
@@ -138,35 +107,30 @@ jobs:
           key: android-dep-cache-v1-${{ hashFiles('ci/scripts/build-deps.sh') }}
 
       - name: Build app assets (optional)
-        if: inputs.assets_build != ''
         working-directory: app
-        run: ${{ inputs.assets_build }}
+        run: |
+          if [ -n "$ASSETS_BUILD" ]; then
+            sh -c "$ASSETS_BUILD"
+          fi
 
       - name: Stage offline mobile assets
         run: |
           APP_DIR="$PWD/app" CI_DIR="$PWD/ci" OUT_ASSETS="$PWD/ci/build/assets" \
-          MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" SEED_DIR="${{ inputs.seed_dir }}" \
+          MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" \
             sh ci/scripts/stage-mobile-assets.sh
 
       - name: Cross-compile Android NDK sysroot (deps + core libs + static mods)
-        env:
-          ANDROID_ABIS: ${{ inputs.android_abis }}
-          CORE_LIBS: ${{ inputs.core_libs }}
         run: |
           APP_DIR="$PWD/app" CI_DIR="$PWD/ci" \
           APP_NDK_PREFIX="$PWD/ci/build/android-sysroot" \
           MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" \
-          BOOT_MOD="${{ inputs.boot_mod }}" \
             sh ci/scripts/build-android-sysroot.sh
 
       - name: Build Android Debug APK
         env:
-          APP_ID: ${{ inputs.app_id }}
-          APP_NAME: ${{ inputs.app_name }}
           APP_ARTIFACT_NAME: ${{ inputs.name }}-android
           APP_ASSETS_DIR: ${{ github.workspace }}/ci/build/assets
           APP_NDK_PREFIX: ${{ github.workspace }}/ci/build/android-sysroot
-          ANDROID_ABIS: ${{ inputs.android_abis }}
         run: |
           gradle -p ci/mobile/android assembleDebug
 
@@ -200,14 +164,11 @@ jobs:
           path: ci/mobile/android/build/outputs/apk/debug/*.apk
 
       - name: Build Signed Release APK & AAB (tags with publish=true and keystore secrets)
-        if: inputs.publish && startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_KEYSTORE_B64 != ''
+        if: inputs.publish && startsWith(github.ref, 'refs/tags/v')
         env:
-          APP_ID: ${{ inputs.app_id }}
-          APP_NAME: ${{ inputs.app_name }}
           APP_ARTIFACT_NAME: ${{ inputs.name }}-android
           APP_ASSETS_DIR: ${{ github.workspace }}/ci/build/assets
           APP_NDK_PREFIX: ${{ github.workspace }}/ci/build/android-sysroot
-          ANDROID_ABIS: ${{ inputs.android_abis }}
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           ANDROID_STORE_PASS: ${{ secrets.ANDROID_STORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -215,6 +176,10 @@ jobs:
           APP_VERSION_NAME: ${{ github.ref_name }}
           APP_VERSION_CODE: ${{ github.run_number }}
         run: |
+          if [ -z "$ANDROID_KEYSTORE_B64" ]; then
+            echo "No ANDROID_KEYSTORE_B64 configured; skipping signed release build."
+            exit 0
+          fi
           echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
           ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.keystore" \
             gradle -p ci/mobile/android assembleRelease bundleRelease
@@ -224,10 +189,11 @@ jobs:
         run: rm -f "$RUNNER_TEMP/release.keystore"
 
       - name: Upload Signed Release APK & AAB
-        if: inputs.publish && startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_KEYSTORE_B64 != ''
+        if: inputs.publish && startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.name }}-android-release-${{ github.ref_name }}
+          if-no-files-found: ignore
           path: |
             ci/mobile/android/build/outputs/apk/release/*.apk
             ci/mobile/android/build/outputs/bundle/release/*.aab
@@ -248,9 +214,11 @@ jobs:
           ref: main
           path: ci
 
+      - name: Read app mobile metadata from mods.mobile.load
+        run: |
+          sh ci/scripts/read-mobile-meta.sh "$PWD/app/${{ inputs.mods_load }}" "${{ inputs.name }}" >> "$GITHUB_ENV"
+
       - name: Initialize required mobile submodules
-        env:
-          CORE_LIBS: ${{ inputs.core_libs }}
         run: |
           APP_DIR="$PWD/app" MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" \
             sh ci/scripts/init-mobile-submodules.sh
@@ -265,29 +233,26 @@ jobs:
           key: ios-dep-cache-v1-${{ hashFiles('ci/scripts/build-deps.sh') }}
 
       - name: Build app assets (optional)
-        if: inputs.assets_build != ''
         working-directory: app
-        run: ${{ inputs.assets_build }}
+        run: |
+          if [ -n "$ASSETS_BUILD" ]; then
+            sh -c "$ASSETS_BUILD"
+          fi
 
       - name: Stage offline mobile assets
         run: |
           APP_DIR="$PWD/app" CI_DIR="$PWD/ci" OUT_ASSETS="$PWD/ci/build/assets" \
-          MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" SEED_DIR="${{ inputs.seed_dir }}" \
+          MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" \
             sh ci/scripts/stage-mobile-assets.sh
 
       - name: Build static AppCore.xcframework (device arm64 + simulator arm64)
-        env:
-          CORE_LIBS: ${{ inputs.core_libs }}
         run: |
           APP_DIR="$PWD/app" CI_DIR="$PWD/ci" \
           MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" \
-          BOOT_MOD="${{ inputs.boot_mod }}" \
             sh ci/scripts/build-ios-xcframework.sh
 
       - name: Generate Xcode project and build unsigned Simulator app
         env:
-          APP_ID: ${{ inputs.app_id }}
-          APP_NAME: ${{ inputs.app_name }}
           APP_ASSETS_DIR: ../../build/assets
           IOS_BUILD_ROOT: ../../build/ios
           APP_VERSION_CODE: ${{ github.run_number }}
@@ -318,7 +283,7 @@ jobs:
             ci/build/ios/DerivedData/Build/Products/Debug-iphonesimulator/AxilApp.app
 
       - name: Archive & Export Signed IPA (tags with publish=true and Apple signing secrets)
-        if: inputs.publish && startsWith(github.ref, 'refs/tags/v') && secrets.APPLE_CERT_P12_B64 != ''
+        if: inputs.publish && startsWith(github.ref, 'refs/tags/v')
         env:
           APPLE_CERT_P12_B64: ${{ secrets.APPLE_CERT_P12_B64 }}
           APPLE_CERT_PASS: ${{ secrets.APPLE_CERT_PASS }}
@@ -326,6 +291,10 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           KEYCHAIN_PASS: ci-ephemeral-keychain
         run: |
+          if [ -z "$APPLE_CERT_P12_B64" ]; then
+            echo "No APPLE_CERT_P12_B64 configured; skipping signed IPA archive."
+            exit 0
+          fi
           KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
           security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
@@ -371,8 +340,9 @@ jobs:
           rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/ExportOptions.plist"
 
       - name: Upload Signed IPA
-        if: inputs.publish && startsWith(github.ref, 'refs/tags/v') && secrets.APPLE_CERT_P12_B64 != ''
+        if: inputs.publish && startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.name }}-ios-release-${{ github.ref_name }}
+          if-no-files-found: ignore
           path: ci/build/ios/export/*.ipa
