@@ -1,19 +1,36 @@
 package pt.tty.axil
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.AssetManager
+import android.net.Uri
 import android.os.Bundle
+import android.util.Log
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 
 class MainActivity : AppCompatActivity() {
     companion object {
+        private const val TAG = "AxilApp"
         init { System.loadLibrary("app") }
     }
 
@@ -21,6 +38,62 @@ class MainActivity : AppCompatActivity() {
     private external fun nativeStop()
 
     private lateinit var webView: WebView
+    private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingPermissionRequest: PermissionRequest? = null
+    private var pendingWebResources: List<String> = emptyList()
+
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = pendingFileCallback
+        pendingFileCallback = null
+        if (callback == null) return@registerForActivityResult
+
+        val data = result.data
+        val uris: Array<Uri>? = when {
+            result.resultCode != Activity.RESULT_OK -> null
+            data?.clipData != null -> {
+                val clip = data.clipData!!
+                Array(clip.itemCount) { i -> clip.getItemAt(i).uri }
+            }
+            else -> WebChromeClient.FileChooserParams.parseResult(result.resultCode, data)
+        }
+        callback.onReceiveValue(uris)
+    }
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val request = pendingPermissionRequest
+        val resources = pendingWebResources
+        pendingPermissionRequest = null
+        pendingWebResources = emptyList()
+        if (request == null) return@registerForActivityResult
+
+        val grantedResources = resources.filter { res ->
+            when (res) {
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
+                    grants[Manifest.permission.RECORD_AUDIO] == true ||
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE ->
+                    grants[Manifest.permission.CAMERA] == true ||
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                else -> false
+            }
+        }
+        if (grantedResources.isNotEmpty()) {
+            request.grant(grantedResources.toTypedArray())
+        } else {
+            request.deny()
+        }
+    }
+
+    private fun isLocalAppUri(uri: Uri): Boolean {
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme != "http" && scheme != "https") return false
+        val host = uri.host?.lowercase() ?: return false
+        return host == "127.0.0.1" || host == "localhost"
+    }
 
     private fun copyAssetTree(am: AssetManager, srcPath: String, dstDir: File, overwrite: Boolean) {
         val entries = am.list(srcPath) ?: return
@@ -64,6 +137,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val dataDir = filesDir.apply { mkdirs() }
         val assetDir = unpackBundledAssets(dataDir)
@@ -72,10 +146,112 @@ class MainActivity : AppCompatActivity() {
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            webViewClient = WebViewClient()
+            if (BuildConfig.CAP_AUDIO || BuildConfig.CAP_CAMERA) {
+                settings.mediaPlaybackRequiresUserGesture = false
+            }
+
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val uri = request?.url ?: return false
+                    if (isLocalAppUri(uri)) return false
+                    val scheme = uri.scheme?.lowercase() ?: return false
+                    if (scheme == "http" || scheme == "https" || scheme == "mailto" || scheme == "tel") {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        } catch (_: ActivityNotFoundException) {
+                            Log.w(TAG, "No activity for external URI: $uri")
+                        }
+                        return true
+                    }
+                    return false
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (!url.isNullOrBlank()) {
+                        Log.i(TAG, "Page loaded: $url")
+                    }
+                }
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    pendingFileCallback?.onReceiveValue(null)
+                    pendingFileCallback = filePathCallback
+                    val intent = fileChooserParams?.createIntent() ?: return false
+                    return try {
+                        fileChooserLauncher.launch(intent)
+                        true
+                    } catch (_: ActivityNotFoundException) {
+                        pendingFileCallback?.onReceiveValue(null)
+                        pendingFileCallback = null
+                        false
+                    }
+                }
+
+                override fun onPermissionRequest(request: PermissionRequest?) {
+                    if (request == null) return
+                    val allowedResources = mutableListOf<String>()
+                    val neededPerms = mutableListOf<String>()
+                    for (res in request.resources) {
+                        when (res) {
+                            PermissionRequest.RESOURCE_AUDIO_CAPTURE -> if (BuildConfig.CAP_AUDIO) {
+                                allowedResources.add(res)
+                                if (ContextCompat.checkSelfPermission(
+                                        this@MainActivity,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    neededPerms.add(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                            PermissionRequest.RESOURCE_VIDEO_CAPTURE -> if (BuildConfig.CAP_CAMERA) {
+                                allowedResources.add(res)
+                                if (ContextCompat.checkSelfPermission(
+                                        this@MainActivity,
+                                        Manifest.permission.CAMERA
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    neededPerms.add(Manifest.permission.CAMERA)
+                                }
+                            }
+                        }
+                    }
+                    if (allowedResources.isEmpty()) {
+                        request.deny()
+                        return
+                    }
+                    if (neededPerms.isEmpty()) {
+                        request.grant(allowedResources.toTypedArray())
+                    } else {
+                        pendingPermissionRequest?.deny()
+                        pendingPermissionRequest = request
+                        pendingWebResources = allowedResources
+                        permissionLauncher.launch(neededPerms.distinct().toTypedArray())
+                    }
+                }
+
+                override fun onPermissionRequestCanceled(request: PermissionRequest?) {
+                    if (pendingPermissionRequest == request) {
+                        pendingPermissionRequest = null
+                        pendingWebResources = emptyList()
+                    }
+                }
+            }
+
             if (port > 0) {
-                loadUrl("http://127.0.0.1:$port/")
+                val url = "http://127.0.0.1:$port/"
+                Log.i(TAG, "Server started on $url")
+                loadUrl(url)
             } else {
+                Log.e(TAG, "Embedded server failed to start")
                 loadData(
                     "<html><body><h2>Embedded server failed to start</h2></body></html>",
                     "text/html",
@@ -84,6 +260,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
         setContentView(webView)
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, windowInsets ->
+            val bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            windowInsets
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -98,6 +281,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pendingFileCallback?.onReceiveValue(null)
+        pendingFileCallback = null
+        pendingPermissionRequest?.deny()
+        pendingPermissionRequest = null
         nativeStop()
         super.onDestroy()
     }

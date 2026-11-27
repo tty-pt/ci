@@ -14,6 +14,8 @@ core_libs=""
 seed_dir=""
 assets_build=""
 android_abis=""
+app_icon=""
+app_capabilities=""
 
 if [ -f "$MODS_LOAD" ]; then
 	while IFS= read -r line; do
@@ -25,6 +27,8 @@ if [ -f "$MODS_LOAD" ]; then
 			\#\ @seed-dir:*)     seed_dir=$(printf '%s' "${line#\# @seed-dir:}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//') ;;
 			\#\ @assets-build:*) assets_build=$(printf '%s' "${line#\# @assets-build:}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//') ;;
 			\#\ @android-abis:*) android_abis=$(printf '%s' "${line#\# @android-abis:}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//') ;;
+			\#\ @icon:*)         app_icon=$(printf '%s' "${line#\# @icon:}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//') ;;
+			\#\ @capabilities:*) app_capabilities=$(printf '%s' "${line#\# @capabilities:}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]') ;;
 		esac
 	done < "$MODS_LOAD"
 fi
@@ -41,3 +45,5 @@ printf 'CORE_LIBS=%s\n' "$core_libs"
 printf 'SEED_DIR=%s\n' "$seed_dir"
 printf 'ASSETS_BUILD=%s\n' "$assets_build"
 printf 'ANDROID_ABIS=%s\n' "$android_abis"
+printf 'APP_ICON=%s\n' "$app_icon"
+printf 'APP_CAPABILITIES=%s\n' "$app_capabilities"

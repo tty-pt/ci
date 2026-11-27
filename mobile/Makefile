@@ -9,15 +9,20 @@ APP_ARTIFACT_NAME ?= $(APP_NAME)-android
 MODS_LOAD ?= $(APP_DIR)/mods.mobile.load
 BOOT_MOD ?= core
 SEED_DIR ?=
+APP_ICON ?=
+APP_CAPABILITIES ?=
 ANDROID_ABIS ?= arm64-v8a
 LINUX_STATIC_SYSROOT := $(CI_DIR)/build/linux-static-sysroot
 ASSETS_DIR := $(CI_DIR)/build/assets
+ANDROID_RES_DIR := $(CI_DIR)/build/android-res
 
 .PHONY: stage-assets build-static-linux test-static-embed build-android-sysroot build-android build-android-docker build-ios
 
 stage-assets:
 	APP_DIR="$(APP_DIR)" CI_DIR="$(CI_DIR)" OUT_ASSETS="$(ASSETS_DIR)" \
+		OUT_ANDROID_RES="$(ANDROID_RES_DIR)" \
 		MODS_LOAD="$(MODS_LOAD)" SEED_DIR="$(SEED_DIR)" \
+		APP_ICON="$(APP_ICON)" APP_CAPABILITIES="$(APP_CAPABILITIES)" \
 		sh "$(CI_DIR)/scripts/stage-mobile-assets.sh"
 
 build-static-linux:
@@ -54,7 +59,9 @@ build-android-sysroot:
 
 build-android: stage-assets build-android-sysroot
 	APP_ID="$(APP_ID)" APP_NAME="$(APP_NAME)" APP_ARTIFACT_NAME="$(APP_ARTIFACT_NAME)" \
-		APP_ASSETS_DIR="$(ASSETS_DIR)" APP_NDK_PREFIX="$(CI_DIR)/build/android-sysroot" \
+		APP_ASSETS_DIR="$(ASSETS_DIR)" APP_RES_DIR="$(ANDROID_RES_DIR)" \
+		APP_CAPABILITIES="$(APP_CAPABILITIES)" \
+		APP_NDK_PREFIX="$(CI_DIR)/build/android-sysroot" \
 		ANDROID_ABIS="$(ANDROID_ABIS)" \
 		gradle -p "$(CI_DIR)/mobile/android" assembleDebug
 
@@ -72,9 +79,11 @@ build-android-docker: stage-assets
 		-e APP_ID="$(APP_ID)" \
 		-e APP_NAME="$(APP_NAME)" \
 		-e APP_ARTIFACT_NAME="$(APP_ARTIFACT_NAME)" \
+		-e APP_CAPABILITIES="$(APP_CAPABILITIES)" \
 		-e MODS_LOAD=/work/app/$$(basename "$(MODS_LOAD)") \
 		-e BOOT_MOD="$(BOOT_MOD)" \
 		-e APP_ASSETS_DIR=/work/ci/build/assets \
+		-e APP_RES_DIR=/work/ci/build/android-res \
 		-e APP_NDK_PREFIX=/work/ci/build/android-sysroot \
 		ttypt-android-builder \
 		sh -c 'set -eu; sh /work/ci/scripts/build-android-sysroot.sh && gradle -p /work/ci/mobile/android assembleDebug'

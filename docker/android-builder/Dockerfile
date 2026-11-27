@@ -14,7 +14,7 @@ ENV ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION} \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential ca-certificates cmake curl git ninja-build \
-        openjdk-17-jdk-headless perl pkg-config unzip xz-utils \
+        openjdk-17-jdk-headless perl pkg-config python3-pil unzip xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Android command-line tools + SDK 35 + build-tools 35 + NDK r27 + CMake

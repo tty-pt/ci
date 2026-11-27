@@ -76,7 +76,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake curl ninja-build perl pkg-config unzip xz-utils
+            build-essential cmake curl ninja-build perl pkg-config python3-pil unzip xz-utils
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -116,6 +116,7 @@ jobs:
       - name: Stage offline mobile assets
         run: |
           APP_DIR="$PWD/app" CI_DIR="$PWD/ci" OUT_ASSETS="$PWD/ci/build/assets" \
+          OUT_ANDROID_RES="$PWD/ci/build/android-res" \
           MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" \
             sh ci/scripts/stage-mobile-assets.sh
 
@@ -130,6 +131,7 @@ jobs:
         env:
           APP_ARTIFACT_NAME: ${{ inputs.name }}-android
           APP_ASSETS_DIR: ${{ github.workspace }}/ci/build/assets
+          APP_RES_DIR: ${{ github.workspace }}/ci/build/android-res
           APP_NDK_PREFIX: ${{ github.workspace }}/ci/build/android-sysroot
         run: |
           gradle -p ci/mobile/android assembleDebug
@@ -157,17 +159,39 @@ jobs:
           done
           rm -rf "$tmpdir"
 
+      - name: Enable KVM group permissions for Android emulator
+        if: contains(format(' {0} ', env.ANDROID_ABIS), ' x86_64 ')
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot-test Debug APK in Android Emulator
+        if: contains(format(' {0} ', env.ANDROID_ABIS), ' x86_64 ')
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: sh ci/scripts/smoke-test-android.sh "ci/mobile/android/build/outputs/apk/debug/${{ inputs.name }}-android-debug.apk" "$APP_ID" "ci/build/android-smoke"
+
       - name: Upload Android Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.name }}-android-debug
-          path: ci/mobile/android/build/outputs/apk/debug/*.apk
+          path: |
+            ci/mobile/android/build/outputs/apk/debug/*.apk
+            ci/build/android-smoke/*.png
 
       - name: Build Signed Release APK & AAB (tags with publish=true and keystore secrets)
         if: inputs.publish && startsWith(github.ref, 'refs/tags/v')
         env:
           APP_ARTIFACT_NAME: ${{ inputs.name }}-android
           APP_ASSETS_DIR: ${{ github.workspace }}/ci/build/assets
+          APP_RES_DIR: ${{ github.workspace }}/ci/build/android-res
           APP_NDK_PREFIX: ${{ github.workspace }}/ci/build/android-sysroot
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           ANDROID_STORE_PASS: ${{ secrets.ANDROID_STORE_PASS }}
@@ -262,6 +286,11 @@ jobs:
           else
             export APP_VERSION_NAME="0.0.1"
           fi
+          if [ -d "$PWD/ci/build/assets/Assets.xcassets/AppIcon.appiconset" ]; then
+            export APP_ICON_NAME="AppIcon"
+          else
+            export APP_ICON_NAME=""
+          fi
           cd ci/mobile/ios
           xcodegen generate
           xcodebuild \
@@ -275,6 +304,13 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
+      - name: Boot-test Simulator app
+        run: |
+          sh ci/scripts/smoke-test-ios.sh \
+            "ci/build/ios/DerivedData/Build/Products/Debug-iphonesimulator/AxilApp.app" \
+            "$APP_ID" \
+            "ci/build/ios/smoke"
+
       - name: Upload AppCore.xcframework and Simulator app
         uses: actions/upload-artifact@v4
         with:
@@ -282,6 +318,7 @@ jobs:
           path: |
             ci/build/ios/AppCore.xcframework
             ci/build/ios/DerivedData/Build/Products/Debug-iphonesimulator/AxilApp.app
+            ci/build/ios/smoke/*.png
 
       - name: Archive & Export Signed IPA (tags with publish=true and Apple signing secrets)
         if: inputs.publish && startsWith(github.ref, 'refs/tags/v')

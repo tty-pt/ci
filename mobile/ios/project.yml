@@ -9,6 +9,7 @@ targets:
     platform: iOS
     sources:
       - path: AppDelegate.swift
+      - path: ${APP_ASSETS_DIR}/Assets.xcassets
       - path: ${APP_ASSETS_DIR}/htdocs
         buildPhase: resources
         type: folder
@@ -25,7 +26,8 @@ targets:
         APP_DISPLAY_NAME: ${APP_NAME}
         MARKETING_VERSION: ${APP_VERSION_NAME}
         CURRENT_PROJECT_VERSION: ${APP_VERSION_CODE}
-        INFOPLIST_FILE: Info.plist
+        INFOPLIST_FILE: ${APP_ASSETS_DIR}/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: ${APP_ICON_NAME}
         "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
         SWIFT_OBJC_BRIDGING_HEADER: AppCore-Bridging-Header.h
         HEADER_SEARCH_PATHS:
