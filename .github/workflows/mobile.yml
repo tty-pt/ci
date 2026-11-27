@@ -271,6 +271,7 @@ jobs:
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$PWD/../../build/ios/DerivedData" \
+            ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO \
             build
 

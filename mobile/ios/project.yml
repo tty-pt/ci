@@ -26,6 +26,7 @@ targets:
         MARKETING_VERSION: ${APP_VERSION_NAME}
         CURRENT_PROJECT_VERSION: ${APP_VERSION_CODE}
         INFOPLIST_FILE: Info.plist
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
         SWIFT_OBJC_BRIDGING_HEADER: AppCore-Bridging-Header.h
         HEADER_SEARCH_PATHS:
           - ../../embed
