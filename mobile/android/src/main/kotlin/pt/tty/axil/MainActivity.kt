@@ -13,6 +13,7 @@ import android.util.Log
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -151,6 +152,8 @@ class MainActivity : AppCompatActivity() {
             }
 
             webViewClient = object : WebViewClient() {
+                private var mainFrameFailed = false
+
                 override fun shouldOverrideUrlLoading(
                     view: WebView?,
                     request: WebResourceRequest?
@@ -169,10 +172,29 @@ class MainActivity : AppCompatActivity() {
                     return false
                 }
 
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    super.onReceivedError(view, request, error)
+                    if (request?.isForMainFrame == true) {
+                        mainFrameFailed = true
+                        Log.e(TAG, "Main frame load error: ${error?.errorCode} ${error?.description} (${request.url})")
+                    }
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    if (!url.isNullOrBlank()) {
-                        Log.i(TAG, "Page loaded: $url")
+                    if (mainFrameFailed || url.isNullOrBlank()) {
+                        mainFrameFailed = false
+                        return
+                    }
+                    Log.i(TAG, "Page loaded: $url")
+                    view?.evaluateJavascript(
+                        "(function(){return document.body?document.body.innerText.trim().length:0;})()"
+                    ) { len ->
+                        Log.i(TAG, "Page ready: $url (textLen=$len)")
                     }
                 }
             }
@@ -285,7 +307,9 @@ class MainActivity : AppCompatActivity() {
         pendingFileCallback = null
         pendingPermissionRequest?.deny()
         pendingPermissionRequest = null
-        nativeStop()
+        if (isFinishing) {
+            nativeStop()
+        }
         super.onDestroy()
     }
 }

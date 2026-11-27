@@ -30,8 +30,8 @@ while [ "$i" -lt 30 ]; do
 		exit 1
 	fi
 	if printf '%s\n' "$logs" | grep -q 'Server started on http://127\.0\.0\.1:' &&
-	   printf '%s\n' "$logs" | grep -q 'Page loaded: http://127\.0\.0\.1:'; then
-		sleep 1
+	   printf '%s\n' "$logs" | grep -Eq 'Page ready: http://127\.0\.0\.1:.*textLen=[1-9]'; then
+		sleep 2
 		pid="$(adb shell pidof "$APP_ID" | tr -d '\r\n' || true)"
 		if [ -z "$pid" ]; then
 			echo "ERROR: $APP_ID exited right after page load:" >&2
