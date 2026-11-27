@@ -290,7 +290,7 @@ for mod in $ALL_MODS; do
 	done
 
 	echo "==> [static-mods] Compiling module $mod ($spec_src) -> xy_mem_${sym}"
-	"$CC" $BASE_CFLAGS $resolved_cflags $cx_inc_flags $mod_incs \
+	"$CC" $cx_inc_flags $mod_incs $resolved_cflags $BASE_CFLAGS \
 		-DXY_STATIC_MOD="$sym" -DXY_STATIC_MOD_NAME="\"$mod\"" \
 		-c "$mod_src_dir/$primary_src" \
 		-o "$mdir/primary.o"
@@ -303,13 +303,13 @@ for mod in $ALL_MODS; do
 				sub=$(dirname "$s")
 				gen_c="$mdir/$sub/${base}.cx.c"
 				obj="$mdir/$sub/${base}.cx.o"
-				"$CC" $BASE_CFLAGS $resolved_cflags $cx_inc_flags $mod_incs -DXY_STATIC_MOD_AUX -c "$gen_c" -o "$obj"
+				"$CC" $cx_inc_flags $mod_incs $resolved_cflags $BASE_CFLAGS -DXY_STATIC_MOD_AUX -c "$gen_c" -o "$obj"
 				objs="$objs $obj"
 				;;
 			*.c)
 				base=$(basename "$s" .c)
 				obj="$mdir/${base}.o"
-				"$CC" $BASE_CFLAGS $resolved_cflags $cx_inc_flags $mod_incs -DXY_STATIC_MOD_AUX -c "$mod_src_dir/$s" -o "$obj"
+				"$CC" $cx_inc_flags $mod_incs $resolved_cflags $BASE_CFLAGS -DXY_STATIC_MOD_AUX -c "$mod_src_dir/$s" -o "$obj"
 				objs="$objs $obj"
 				;;
 		esac
