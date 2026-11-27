@@ -1,0 +1,34 @@
+name: AxilApp
+options:
+  deploymentTarget:
+    iOS: "16.0"
+
+targets:
+  AxilApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: AppDelegate.swift
+      - path: ${APP_ASSETS_DIR}/htdocs
+        buildPhase: resources
+        type: folder
+      - path: ${APP_ASSETS_DIR}/seed
+        buildPhase: resources
+        type: folder
+      - path: ${APP_ASSETS_DIR}/mods.load
+        buildPhase: resources
+      - path: ${APP_ASSETS_DIR}/serve.allow
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${APP_ID}
+        APP_DISPLAY_NAME: ${APP_NAME}
+        MARKETING_VERSION: ${APP_VERSION_NAME}
+        CURRENT_PROJECT_VERSION: ${APP_VERSION_CODE}
+        INFOPLIST_FILE: Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: AppCore-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - ../../embed
+    dependencies:
+      - framework: ${IOS_BUILD_ROOT}/AppCore.xcframework
+        embed: false

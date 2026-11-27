@@ -1,0 +1,378 @@
+name: Mobile Build & Release
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: "Short app/artifact name (e.g. site)"
+        required: true
+        type: string
+      app_id:
+        description: "Reverse-DNS application/bundle identifier (e.g. pt.tty.site)"
+        required: true
+        type: string
+      app_name:
+        description: "Human-readable display name (e.g. tty-pt)"
+        required: true
+        type: string
+      platforms:
+        description: "Comma-separated mobile targets to build (android, ios)"
+        required: false
+        default: "android,ios"
+        type: string
+      mods_load:
+        description: "Module profile path relative to calling repo root"
+        required: false
+        default: "mods.mobile.load"
+        type: string
+      boot_mod:
+        description: "Static XY boot module name"
+        required: false
+        default: "core"
+        type: string
+      core_libs:
+        description: "Optional space-separated override list of external/* core C libs"
+        required: false
+        default: ""
+        type: string
+      assets_build:
+        description: "Optional shell command to build/sync assets inside the app repo"
+        required: false
+        default: ""
+        type: string
+      seed_dir:
+        description: "Optional comma-separated seed directories relative to app repo"
+        required: false
+        default: ""
+        type: string
+      android_abis:
+        description: "Space-separated Android ABIs"
+        required: false
+        default: "arm64-v8a x86_64"
+        type: string
+      publish:
+        description: "Build signed release artifacts on v* tags when signing secrets are present"
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      ANDROID_KEYSTORE_B64:
+        required: false
+      ANDROID_STORE_PASS:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASS:
+        required: false
+      APPLE_CERT_P12_B64:
+        required: false
+      APPLE_CERT_PASS:
+        required: false
+      APPLE_PROVISION_PROFILE_B64:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+
+env:
+  ANDROID_NDK_VERSION: "27.2.12479018"
+  ANDROID_API: "24"
+  CMAKE_VERSION: "3.22.1"
+  GRADLE_VERSION: "8.10.2"
+
+jobs:
+  android:
+    if: contains(format(',{0},', inputs.platforms), ',android,')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout calling app repository
+        uses: actions/checkout@v4
+        with:
+          path: app
+
+      - name: Checkout tty-pt/ci
+        uses: actions/checkout@v4
+        with:
+          repository: tty-pt/ci
+          ref: main
+          path: ci
+
+      - name: Initialize required mobile submodules
+        env:
+          CORE_LIBS: ${{ inputs.core_libs }}
+        run: |
+          APP_DIR="$PWD/app" MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" \
+            sh ci/scripts/init-mobile-submodules.sh
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake curl ninja-build perl pkg-config unzip xz-utils
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      - name: Install Android SDK 35, NDK r27, and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;${ANDROID_NDK_VERSION}" \
+            "cmake;${CMAKE_VERSION}"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Cache pinned third-party dependency tarballs
+        uses: actions/cache@v4
+        with:
+          path: ci/build/android-sysroot/.dep-cache
+          key: android-dep-cache-v1-${{ hashFiles('ci/scripts/build-deps.sh') }}
+
+      - name: Build app assets (optional)
+        if: inputs.assets_build != ''
+        working-directory: app
+        run: ${{ inputs.assets_build }}
+
+      - name: Stage offline mobile assets
+        run: |
+          APP_DIR="$PWD/app" CI_DIR="$PWD/ci" OUT_ASSETS="$PWD/ci/build/assets" \
+          MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" SEED_DIR="${{ inputs.seed_dir }}" \
+            sh ci/scripts/stage-mobile-assets.sh
+
+      - name: Cross-compile Android NDK sysroot (deps + core libs + static mods)
+        env:
+          ANDROID_ABIS: ${{ inputs.android_abis }}
+          CORE_LIBS: ${{ inputs.core_libs }}
+        run: |
+          APP_DIR="$PWD/app" CI_DIR="$PWD/ci" \
+          APP_NDK_PREFIX="$PWD/ci/build/android-sysroot" \
+          MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" \
+          BOOT_MOD="${{ inputs.boot_mod }}" \
+            sh ci/scripts/build-android-sysroot.sh
+
+      - name: Build Android Debug APK
+        env:
+          APP_ID: ${{ inputs.app_id }}
+          APP_NAME: ${{ inputs.app_name }}
+          APP_ARTIFACT_NAME: ${{ inputs.name }}-android
+          APP_ASSETS_DIR: ${{ github.workspace }}/ci/build/assets
+          APP_NDK_PREFIX: ${{ github.workspace }}/ci/build/android-sysroot
+          ANDROID_ABIS: ${{ inputs.android_abis }}
+        run: |
+          gradle -p ci/mobile/android assembleDebug
+
+      - name: Verify APK contents and zero non-system shared library dependencies
+        run: |
+          APK="ci/mobile/android/build/outputs/apk/debug/${{ inputs.name }}-android-debug.apk"
+          test -f "$APK"
+          unzip -l "$APK" | grep -E 'libapp\.so|assets/htdocs/|assets/mods\.load|assets/serve\.allow'
+          tmpdir="$(mktemp -d)"
+          unzip -q "$APK" 'lib/*/libapp.so' -d "$tmpdir"
+          for so in "$tmpdir"/lib/*/libapp.so; do
+            echo "==> Checking NEEDED entries for $so"
+            needed="$(readelf -d "$so" | awk '/\(NEEDED\)/ {print $5}' | tr -d '[]')"
+            echo "$needed"
+            for dep in $needed; do
+              case "$dep" in
+                liblog.so|libdl.so|libm.so|libc.so) ;;
+                *)
+                  echo "ERROR: unexpected non-system shared library dependency: $dep"
+                  exit 1
+                  ;;
+              esac
+            done
+          done
+          rm -rf "$tmpdir"
+
+      - name: Upload Android Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.name }}-android-debug
+          path: ci/mobile/android/build/outputs/apk/debug/*.apk
+
+      - name: Build Signed Release APK & AAB (tags with publish=true and keystore secrets)
+        if: inputs.publish && startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_KEYSTORE_B64 != ''
+        env:
+          APP_ID: ${{ inputs.app_id }}
+          APP_NAME: ${{ inputs.app_name }}
+          APP_ARTIFACT_NAME: ${{ inputs.name }}-android
+          APP_ASSETS_DIR: ${{ github.workspace }}/ci/build/assets
+          APP_NDK_PREFIX: ${{ github.workspace }}/ci/build/android-sysroot
+          ANDROID_ABIS: ${{ inputs.android_abis }}
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_STORE_PASS: ${{ secrets.ANDROID_STORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+          APP_VERSION_NAME: ${{ github.ref_name }}
+          APP_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.keystore" \
+            gradle -p ci/mobile/android assembleRelease bundleRelease
+
+      - name: Clean up release keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Upload Signed Release APK & AAB
+        if: inputs.publish && startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_KEYSTORE_B64 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.name }}-android-release-${{ github.ref_name }}
+          path: |
+            ci/mobile/android/build/outputs/apk/release/*.apk
+            ci/mobile/android/build/outputs/bundle/release/*.aab
+
+  ios:
+    if: contains(format(',{0},', inputs.platforms), ',ios,')
+    runs-on: macos-15
+    steps:
+      - name: Checkout calling app repository
+        uses: actions/checkout@v4
+        with:
+          path: app
+
+      - name: Checkout tty-pt/ci
+        uses: actions/checkout@v4
+        with:
+          repository: tty-pt/ci
+          ref: main
+          path: ci
+
+      - name: Initialize required mobile submodules
+        env:
+          CORE_LIBS: ${{ inputs.core_libs }}
+        run: |
+          APP_DIR="$PWD/app" MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" \
+            sh ci/scripts/init-mobile-submodules.sh
+
+      - name: Install cmake and xcodegen
+        run: brew install cmake xcodegen
+
+      - name: Cache pinned third-party dependency tarballs
+        uses: actions/cache@v4
+        with:
+          path: ci/build/ios/.dep-cache
+          key: ios-dep-cache-v1-${{ hashFiles('ci/scripts/build-deps.sh') }}
+
+      - name: Build app assets (optional)
+        if: inputs.assets_build != ''
+        working-directory: app
+        run: ${{ inputs.assets_build }}
+
+      - name: Stage offline mobile assets
+        run: |
+          APP_DIR="$PWD/app" CI_DIR="$PWD/ci" OUT_ASSETS="$PWD/ci/build/assets" \
+          MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" SEED_DIR="${{ inputs.seed_dir }}" \
+            sh ci/scripts/stage-mobile-assets.sh
+
+      - name: Build static AppCore.xcframework (device arm64 + simulator arm64)
+        env:
+          CORE_LIBS: ${{ inputs.core_libs }}
+        run: |
+          APP_DIR="$PWD/app" CI_DIR="$PWD/ci" \
+          MODS_LOAD="$PWD/app/${{ inputs.mods_load }}" \
+          BOOT_MOD="${{ inputs.boot_mod }}" \
+            sh ci/scripts/build-ios-xcframework.sh
+
+      - name: Generate Xcode project and build unsigned Simulator app
+        env:
+          APP_ID: ${{ inputs.app_id }}
+          APP_NAME: ${{ inputs.app_name }}
+          APP_ASSETS_DIR: ../../build/assets
+          IOS_BUILD_ROOT: ../../build/ios
+          APP_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          if [ "${GITHUB_REF#refs/tags/v}" != "$GITHUB_REF" ]; then
+            export APP_VERSION_NAME="${GITHUB_REF#refs/tags/v}"
+          else
+            export APP_VERSION_NAME="0.0.1"
+          fi
+          cd ci/mobile/ios
+          xcodegen generate
+          xcodebuild \
+            -project AxilApp.xcodeproj \
+            -scheme AxilApp \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$PWD/../../build/ios/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Upload AppCore.xcframework and Simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.name }}-ios-simulator
+          path: |
+            ci/build/ios/AppCore.xcframework
+            ci/build/ios/DerivedData/Build/Products/Debug-iphonesimulator/AxilApp.app
+
+      - name: Archive & Export Signed IPA (tags with publish=true and Apple signing secrets)
+        if: inputs.publish && startsWith(github.ref, 'refs/tags/v') && secrets.APPLE_CERT_P12_B64 != ''
+        env:
+          APPLE_CERT_P12_B64: ${{ secrets.APPLE_CERT_P12_B64 }}
+          APPLE_CERT_PASS: ${{ secrets.APPLE_CERT_PASS }}
+          APPLE_PROVISION_PROFILE_B64: ${{ secrets.APPLE_PROVISION_PROFILE_B64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEYCHAIN_PASS: ci-ephemeral-keychain
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          echo "$APPLE_CERT_P12_B64" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERT_PASS" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          echo "$APPLE_PROVISION_PROFILE_B64" | base64 -d > "$HOME/Library/MobileDevice/Provisioning Profiles/ci.mobileprovision"
+
+          cd ci/mobile/ios
+          xcodebuild \
+            -project AxilApp.xcodeproj \
+            -scheme AxilApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$PWD/../../build/ios/AxilApp.xcarchive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            archive
+
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>teamID</key>
+            <string>${APPLE_TEAM_ID}</string>
+          </dict>
+          </plist>
+          PLIST
+
+          xcodebuild -exportArchive \
+            -archivePath "$PWD/../../build/ios/AxilApp.xcarchive" \
+            -exportPath "$PWD/../../build/ios/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Clean up ephemeral signing keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Upload Signed IPA
+        if: inputs.publish && startsWith(github.ref, 'refs/tags/v') && secrets.APPLE_CERT_P12_B64 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.name }}-ios-release-${{ github.ref_name }}
+          path: ci/build/ios/export/*.ipa

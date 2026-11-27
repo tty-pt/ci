@@ -1,0 +1,6 @@
+build/
+mobile/android/.cxx/
+mobile/android/.gradle/
+mobile/android/.kotlin/
+mobile/android/build/
+mobile/ios/*.xcodeproj/
