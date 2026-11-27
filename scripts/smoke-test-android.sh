@@ -24,7 +24,7 @@ adb shell am start -W -n "$APP_ID/pt.tty.axil.MainActivity"
 i=0
 while [ "$i" -lt 30 ]; do
 	logs="$(adb logcat -d -s AxilApp:I AndroidRuntime:E DEBUG:F 2>/dev/null || true)"
-	if printf '%s\n' "$logs" | grep -Eq 'FATAL EXCEPTION|Fatal signal'; then
+	if printf '%s\n' "$logs" | grep -Eq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|SIGABRT|SIGBUS'; then
 		echo "ERROR: Android app crashed during launch:" >&2
 		printf '%s\n' "$logs" >&2
 		exit 1

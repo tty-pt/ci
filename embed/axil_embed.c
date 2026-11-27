@@ -456,7 +456,15 @@ app_start(const char *data_dir, const char *asset_dir, int port)
 	g_port = 0;
 	g_state = 1;
 
-	if (pthread_create(&g_thread, NULL, embed_thread_main, NULL) != 0) {
+	/* Mobile OSes give secondary pthreads tiny stacks (512 KiB on iOS,
+	 * 1 MiB on Android bionic). Reserve an 8 MiB demand-paged stack to
+	 * match desktop Linux main-thread expectations for request handlers. */
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	(void)pthread_attr_setstacksize(&attr, 8u * 1024u * 1024u);
+	int rc = pthread_create(&g_thread, &attr, embed_thread_main, NULL);
+	pthread_attr_destroy(&attr);
+	if (rc != 0) {
 		g_state = 0;
 		pthread_mutex_unlock(&g_lock);
 		return -1;
