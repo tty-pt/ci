@@ -8,9 +8,9 @@
 # Required env:
 #   HOST     remote hostname (e.g. tty.pt)
 #   USER     remote SSH username
-#   SSH_KEY  private SSH key contents (or SSH_KEY_FILE path to key file)
 #
 # Optional env:
+#   SSH_KEY      private SSH key contents (or SSH_KEY_FILE; if omitted, uses ssh-agent)
 #   SCOPE        npm scope to mirror (default: @tty-pt)
 #   MAINTAINER   npmjs maintainer username to query (default: quirinpa)
 #   PACKAGES     space-separated explicit package list (skips maintainer search)
@@ -25,7 +25,6 @@ if [ -z "${SSH_KEY:-}" ] && [ -n "${SSH_KEY_FILE:-}" ]; then
   SSH_KEY="$(cat "$SSH_KEY_FILE")"
   export SSH_KEY
 fi
-: "${SSH_KEY:?SSH_KEY (or SSH_KEY_FILE) is required}"
 
 SCOPE="${SCOPE:-@tty-pt}"
 MAINTAINER="${MAINTAINER:-quirinpa}"

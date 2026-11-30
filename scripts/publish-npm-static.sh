@@ -6,9 +6,9 @@
 #   TGZ      path to verified *.tgz produced by `npm pack`
 #   HOST     remote hostname (e.g. tty.pt)
 #   USER     remote SSH username
-#   SSH_KEY  private SSH key contents
 #
 # Optional env:
+#   SSH_KEY      private SSH key contents (if omitted, uses ssh-agent / default SSH auth)
 #   REMOTE_ROOT  remote filesystem root (default: /var/www/htdocs/npm)
 #   BASE_URL     public registry base URL (default: https://<HOST>/npm)
 
@@ -17,7 +17,6 @@ set -eu
 : "${TGZ:?TGZ is required}"
 : "${HOST:?HOST is required}"
 : "${USER:?USER is required}"
-: "${SSH_KEY:?SSH_KEY is required}"
 
 REMOTE_ROOT="${REMOTE_ROOT:-/var/www/htdocs/npm}"
 BASE_URL="${BASE_URL:-https://${HOST}/npm}"
@@ -66,11 +65,12 @@ node "$UPDATER" \
 . "$WORK/meta.env"
 echo "📦 Self-hosted npm publish: ${PKG_NAME}@${PKG_VERSION} -> ${BASE_URL}/ (${TGZ_NAME})"
 
-# Prepare isolated SSH config.
+# Prepare isolated SSH config (uses SSH_KEY in CI, or ssh-agent locally when unset).
 umask 077
-printf '%s\n' "$SSH_KEY" > "$WORK/id_ed25519"
-chmod 600 "$WORK/id_ed25519"
-cat > "$SSH_CFG" <<EOF
+if [ -n "${SSH_KEY:-}" ]; then
+  printf '%s\n' "$SSH_KEY" > "$WORK/id_ed25519"
+  chmod 600 "$WORK/id_ed25519"
+  cat > "$SSH_CFG" <<EOF
 Host $HOST
   HostName $HOST
   User $USER
@@ -82,6 +82,18 @@ Host $HOST
   BatchMode yes
   ConnectTimeout 10
 EOF
+else
+  cat > "$SSH_CFG" <<EOF
+Host $HOST
+  HostName $HOST
+  User $USER
+  UserKnownHostsFile /dev/null
+  StrictHostKeyChecking no
+  LogLevel ERROR
+  BatchMode yes
+  ConnectTimeout 10
+EOF
+fi
 chmod 600 "$SSH_CFG"
 umask 022
 
