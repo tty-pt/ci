@@ -106,6 +106,8 @@ runs:
         if test -z "${{ inputs.repo }}"; then
           if [ "${{ inputs.format }}" = "android-lib" ]; then
             REPO=android
+          elif [ "${{ inputs.format }}" = "ios-lib" ]; then
+            REPO=ios
           else
             REPO=${{ inputs.format }}
           fi
@@ -177,7 +179,7 @@ runs:
         "
 
     - name: Prepare repo folder
-      if: inputs.format != 'openbsd' && inputs.format != 'winget' && inputs.format != 'brew' && inputs.format != 'android-lib'
+      if: inputs.format != 'openbsd' && inputs.format != 'winget' && inputs.format != 'brew' && inputs.format != 'android-lib' && inputs.format != 'ios-lib'
       shell: sh
       run: |
         mkdir -p repo
@@ -501,7 +503,7 @@ runs:
       shell: bash
 
     - name: Update repo
-      if: inputs.format != 'openbsd' && inputs.format != 'winget' && inputs.format != 'brew' && inputs.format != 'android-lib'
+      if: inputs.format != 'openbsd' && inputs.format != 'winget' && inputs.format != 'brew' && inputs.format != 'android-lib' && inputs.format != 'ios-lib'
       shell: sh
       run: |
         echo "Syncing repository..."
@@ -682,6 +684,120 @@ runs:
         if [ "$found" -eq 0 ]; then
           echo "❌ No Android library tarballs found in dist/${{ env.iden }}/" >&2
           ls -la dist/ dist/${{ env.iden }}/ 2>/dev/null || true
+          exit 1
+        fi
+
+    - name: Publish iOS library repo
+      if: inputs.format == 'ios-lib'
+      shell: sh
+      run: |
+        set -eu
+        name="${{ inputs.name }}"
+        remote_root="/var/www/htdocs/${{ env.REPO }}"
+        found=0
+
+        for tar in dist/${name}-ios-lib-*/${name}-*-ios-*.tar.gz; do
+          [ -f "$tar" ] || continue
+          found=1
+          base="$(basename "$tar")"
+          rest="${base#${name}-}"
+          version="${rest%-ios-*.tar.gz}"
+          slice="${rest#${version}-ios-}"
+          slice="${slice%.tar.gz}"
+          sha_file="${tar}.sha256"
+          (cd "$(dirname "$tar")" && sha256sum "$base" > "${base}.sha256")
+
+          echo "🍎 Publishing iOS static library $base (slice: $slice)..."
+          ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" "mkdir -p '$remote_root/$slice'"
+          scp -F "$HOME/.ssh/config" "$tar" "$sha_file" "${{ inputs.host }}:$remote_root/$slice/"
+
+          ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" sh -s -- "$remote_root/$slice" "$name" "$version" "$slice" <<'EOF_IOS'
+            set -eu
+            dir="$1"
+            name="$2"
+            version="$3"
+            slice="$4"
+            cd "$dir"
+            ln -sfn "${name}-${version}-ios-${slice}.tar.gz" "${name}-latest-ios-${slice}.tar.gz"
+            ln -sfn "${name}-${version}-ios-${slice}.tar.gz.sha256" "${name}-latest-ios-${slice}.tar.gz.sha256"
+
+            : > SHA256.tmp
+            for f in *-ios-"${slice}".tar.gz; do
+              [ -f "$f" ] || continue
+              case "$f" in *-latest-ios-*) continue ;; esac
+              if command -v sha256sum >/dev/null 2>&1; then
+                sha256sum "$f" >> SHA256.tmp
+              else
+                sha256 -r "$f" >> SHA256.tmp
+              fi
+            done
+            mv -f SHA256.tmp SHA256
+            chmod 644 SHA256
+
+            {
+              echo "<!DOCTYPE html><html><head><title>Index of /ios/$slice/</title></head><body><h1>Index of /ios/$slice/</h1><hr><pre>"
+              for f in SHA256 *.tar.gz *.sha256; do
+                [ -e "$f" ] && printf '<a href="./%s">%s</a>\n' "$f" "$f"
+              done
+              echo "</pre><hr></body></html>"
+            } > index.html.tmp
+            mv -f index.html.tmp index.html
+            chmod 644 index.html
+        EOF_IOS
+          echo "✅ Published $base to $remote_root/$slice/"
+        done
+
+        for zipf in dist/${name}-ios-lib-*/${name}-*-ios-xcframework.zip; do
+          [ -f "$zipf" ] || continue
+          found=1
+          base="$(basename "$zipf")"
+          rest="${base#${name}-}"
+          version="${rest%-ios-xcframework.zip}"
+          sha_file="${zipf}.sha256"
+          (cd "$(dirname "$zipf")" && sha256sum "$base" > "${base}.sha256")
+
+          echo "🍎 Publishing iOS XCFramework $base..."
+          ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" "mkdir -p '$remote_root/xcframework'"
+          scp -F "$HOME/.ssh/config" "$zipf" "$sha_file" "${{ inputs.host }}:$remote_root/xcframework/"
+
+          ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" sh -s -- "$remote_root/xcframework" "$name" "$version" <<'EOF_IOS_XCF'
+            set -eu
+            dir="$1"
+            name="$2"
+            version="$3"
+            cd "$dir"
+            ln -sfn "${name}-${version}-ios-xcframework.zip" "${name}-latest-ios-xcframework.zip"
+            ln -sfn "${name}-${version}-ios-xcframework.zip.sha256" "${name}-latest-ios-xcframework.zip.sha256"
+
+            : > SHA256.tmp
+            for f in *-ios-xcframework.zip; do
+              [ -f "$f" ] || continue
+              case "$f" in *-latest-ios-*) continue ;; esac
+              if command -v sha256sum >/dev/null 2>&1; then
+                sha256sum "$f" >> SHA256.tmp
+              else
+                sha256 -r "$f" >> SHA256.tmp
+              fi
+            done
+            mv -f SHA256.tmp SHA256
+            chmod 644 SHA256
+
+            {
+              echo "<!DOCTYPE html><html><head><title>Index of /ios/xcframework/</title></head><body><h1>Index of /ios/xcframework/</h1><hr><pre>"
+              for f in SHA256 *.zip *.sha256; do
+                [ -e "$f" ] && printf '<a href="./%s">%s</a>\n' "$f" "$f"
+              done
+              echo "</pre><hr></body></html>"
+            } > index.html.tmp
+            mv -f index.html.tmp index.html
+            chmod 644 index.html
+        EOF_IOS_XCF
+          echo "✅ Published $base to $remote_root/xcframework/"
+        done
+
+        if [ "$found" -eq 0 ]; then
+          echo "❌ No iOS library artifacts found in dist/${name}-ios-lib-*/" >&2
+          ls -la dist/ 2>/dev/null || true
           exit 1
         fi
 

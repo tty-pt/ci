@@ -3,12 +3,12 @@
 # static archives (.a) into SYSROOT for Android or iOS cross-compilation.
 #
 # Usage:
-#   TARGET=android-arm64-v8a|android-x86_64|ios-arm64|ios-sim-arm64 \
+#   TARGET=android-arm64-v8a|android-x86_64|ios-arm64|ios-sim-arm64|ios-sim-x86_64 \
 #   SYSROOT=/path/to/sysroot \
 #   sh scripts/build-deps.sh
 set -eu
 
-TARGET="${TARGET:?TARGET must be set (android-arm64-v8a|android-x86_64|ios-arm64|ios-sim-arm64)}"
+TARGET="${TARGET:?TARGET must be set (android-arm64-v8a|android-x86_64|ios-arm64|ios-sim-arm64|ios-sim-x86_64)}"
 SYSROOT="${SYSROOT:?SYSROOT must be set}"
 SRC_CACHE="${SRC_CACHE:-$(dirname "$SYSROOT")/.dep-cache}"
 WORK_DIR="${WORK_DIR:-$SYSROOT/.dep-build}"
@@ -111,6 +111,16 @@ case "$TARGET" in
 		RANLIB="$(xcrun --sdk iphonesimulator -f ranlib)"
 		TARGET_CFLAGS="-arch arm64 -isysroot $SDK -mios-simulator-version-min=16.0 -O2 -fPIC"
 		CMAKE_EXTRA="-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0"
+		OPENSSL_TARGET="iossimulator-xcrun"
+		OPENSSL_EXTRA="-mios-simulator-version-min=16.0"
+		;;
+	ios-sim-x86_64)
+		SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+		CC="$(xcrun --sdk iphonesimulator -f clang)"
+		AR="$(xcrun --sdk iphonesimulator -f ar)"
+		RANLIB="$(xcrun --sdk iphonesimulator -f ranlib)"
+		TARGET_CFLAGS="-arch x86_64 -isysroot $SDK -mios-simulator-version-min=16.0 -O2 -fPIC"
+		CMAKE_EXTRA="-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0"
 		OPENSSL_TARGET="iossimulator-xcrun"
 		OPENSSL_EXTRA="-mios-simulator-version-min=16.0"
 		;;

@@ -65,6 +65,10 @@ inputs:
     description: 'Android static library dependency names (comma/space-separated; defaults to deps / deps_deb)'
     required: false
     default: ''
+  deps_ios:
+    description: 'iOS static library dependency names (comma/space-separated; defaults to deps / deps_brew)'
+    required: false
+    default: ''
   abuild_key:
     description: 'ABUILD key'
     required: false
@@ -149,7 +153,7 @@ runs:
       id: mkenv
       run: |
         VERSION=${GITHUB_REF_NAME#v}
-        if [ "${{ inputs.format }}" = "android-lib" ] && [ "${GITHUB_REF#refs/tags/}" = "$GITHUB_REF" ]; then
+        if { [ "${{ inputs.format }}" = "android-lib" ] || [ "${{ inputs.format }}" = "ios-lib" ]; } && [ "${GITHUB_REF#refs/tags/}" = "$GITHUB_REF" ]; then
           for pc in *.pc; do
             if [ -f "$pc" ]; then
               pc_ver=$(grep -i '^Version:' "$pc" | head -n 1 | awk '{print $2}')
@@ -664,7 +668,7 @@ runs:
       shell: sh
 
     - name: Build and stage project
-      if: inputs.format != 'brew' && inputs.format != 'openbsd' && inputs.format != 'winget' && inputs.format != 'android-lib'
+      if: inputs.format != 'brew' && inputs.format != 'openbsd' && inputs.format != 'winget' && inputs.format != 'android-lib' && inputs.format != 'ios-lib'
       run: |
         export PATH="/usr/bin:/bin:$PATH"
         make DESTDIR=$PWD/stage
@@ -717,6 +721,19 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
       run: |
         sh "$ACTION_PATH/../scripts/package-android-lib.sh"
+
+    - name: Build and stage project (IOS-LIB)
+      if: inputs.format == 'ios-lib'
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        VERSION: ${{ env.VERSION }}
+        OUT_DIR: ${{ env.iden }}
+        HOST: ${{ inputs.host }}
+        DEPS_RAW: ${{ inputs.deps_ios || inputs.deps || inputs.deps_brew || '' }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        sh "$ACTION_PATH/../scripts/package-ios-lib.sh"
 
     - name: Build and stage project (WINGET)
       if: inputs.format == 'winget'
@@ -979,7 +996,7 @@ runs:
         Remove-Item -Recurse -Force zip, installer.iss, Output -ErrorAction SilentlyContinue
 
     - name: Loopback GPG entry
-      if: inputs.gpg_key != '' && inputs.format != 'winget' && inputs.format != 'android-lib'
+      if: inputs.gpg_key != '' && inputs.format != 'winget' && inputs.format != 'android-lib' && inputs.format != 'ios-lib'
       run: |
           export GPG_TTY=$(tty || true)
           mkdir -p ~/.gnupg

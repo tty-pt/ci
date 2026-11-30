@@ -134,6 +134,24 @@ curl -fsSL "https://tty.pt/android/$ABI/<package>-latest-android-$ABI.tar.gz" \
 PKG_CONFIG_PATH="$SYSROOT/lib/pkgconfig" pkg-config --cflags --libs <pkg>
 ```
 
+## iOS (Static C Libraries & XCFramework)
+
+Prebuilt static libraries (`lib<name>.a`), headers (`include/ttypt/*.h`), and relocatable
+`pkg-config` files are published per slice (`arm64` device, `sim-arm64`, `sim-x86_64`),
+along with a universal Xcode `.xcframework.zip`:
+```sh
+# Per-slice sysroot tarball (arm64 | sim-arm64 | sim-x86_64)
+SLICE=arm64
+SYSROOT=/tmp/ttypt-ios-$SLICE
+mkdir -p "$SYSROOT"
+curl -fsSL "https://tty.pt/ios/$SLICE/<package>-latest-ios-$SLICE.tar.gz" \
+    | tar -xz -C "$SYSROOT"
+
+# Or universal XCFramework (device arm64 + simulator arm64/x86_64)
+curl -fsSLO "https://tty.pt/ios/xcframework/<package>-latest-ios-xcframework.zip"
+unzip "<package>-latest-ios-xcframework.zip"
+```
+
 ## Node.js / WebAssembly (NPM)
 
 All `@tty-pt/*` packages are published to the self-hosted static registry at
