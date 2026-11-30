@@ -205,7 +205,7 @@ jobs:
             runner: ubuntu-latest
           - format: brew
             arch: arm64
-            runner: macos-latest
+            runner: macos-14
           - format: brew
             arch: x86_64
             runner: macos-15-intel
@@ -265,11 +265,7 @@ jobs:
           - format: openbsd
             runner: ubuntu-latest
           - format: brew
-            arch: arm64
-            runner: macos-latest
-          - format: brew
-            arch: x86_64
-            runner: macos-15-intel
+            runner: ubuntu-latest
           - format: winget
             runner: ubuntu-latest
 
