@@ -1,6 +1,6 @@
 #!/bin/sh
 # Selectively initialize only the git submodules required for a mobile build
-# (external/mk, core libraries in CORE_LIBS, and external modules in MODS_LOAD).
+# (core libraries in CORE_LIBS including libstele/mk, and external modules in MODS_LOAD).
 # Rewrites git@github.com: to https://github.com/ so public submodules work
 # in CI without SSH keys, and avoids fetching unrelated/private submodules.
 set -eu
@@ -28,7 +28,7 @@ axil-hyle
 "
 CORE_LIBS="${CORE_LIBS:-$DEFAULT_CORE_LIBS}"
 
-CANDIDATES="external/mk"
+CANDIDATES=""
 for lib in $CORE_LIBS; do
 	CANDIDATES="$CANDIDATES external/$lib"
 done
