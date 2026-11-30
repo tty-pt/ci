@@ -149,6 +149,17 @@ runs:
       id: mkenv
       run: |
         VERSION=${GITHUB_REF_NAME#v}
+        if [ "${{ inputs.format }}" = "android-lib" ] && [ "${GITHUB_REF#refs/tags/}" = "$GITHUB_REF" ]; then
+          for pc in *.pc; do
+            if [ -f "$pc" ]; then
+              pc_ver=$(grep -i '^Version:' "$pc" | head -n 1 | awk '{print $2}')
+              if [ -n "$pc_ver" ]; then
+                VERSION="$pc_ver"
+                break
+              fi
+            fi
+          done
+        fi
         echo "VERSION=$VERSION" >> $GITHUB_ENV
 
         # Enforce version parity with git release tag

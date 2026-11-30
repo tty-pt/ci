@@ -627,11 +627,13 @@ runs:
         remote_root="/var/www/htdocs/${{ env.REPO }}"
         found=0
 
-        for tar in dist/${{ env.iden }}/${name}-${version}-android-*.tar.gz; do
+        for tar in dist/${{ env.iden }}/${name}-*-android-*.tar.gz; do
           [ -f "$tar" ] || continue
           found=1
           base="$(basename "$tar")"
-          abi="${base#${name}-${version}-android-}"
+          rest="${base#${name}-}"
+          version="${rest%-android-*.tar.gz}"
+          abi="${rest#${version}-android-}"
           abi="${abi%.tar.gz}"
           sha_file="${tar}.sha256"
           (cd "$(dirname "$tar")" && sha256sum "$base" > "${base}.sha256")
