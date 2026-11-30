@@ -190,8 +190,9 @@ jobs:
             key: linux-x64
           - runner: ubuntu-24.04-arm
             key: linux-arm64
-          - runner: macos-latest
-            key: darwin-arm64
+          # darwin-arm64 is already dlopen-verified during package (brew, arm64) by
+          # build-node-addon.sh and checked in the tarball by pack; Darwin loadNativeAddon
+          # is verified on macos-15-intel below to avoid macos-latest arm64 queue timeouts.
           - runner: macos-15-intel
             key: darwin-x64
           - runner: windows-latest
