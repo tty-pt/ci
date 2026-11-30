@@ -382,10 +382,12 @@ jobs:
           ref: main
           path: .ci
 
-      - name: Fetch include.mk from tty-pt/mk
+      - name: Fetch legacy include.mk from tty-pt/mk (if required)
         shell: bash
         run: |
-          [ -d "../mk" ] || git clone --depth 1 --branch main https://github.com/tty-pt/mk ../mk
+          if grep -qE '^[[:space:]]*-?include[[:space:]]+(\./)?\.\./mk/' Makefile 2>/dev/null; then
+            [ -d "../mk" ] || git clone --depth 1 --branch main https://github.com/tty-pt/mk ../mk
+          fi
 
       - name: Build project and linux-arm64 Node addon prebuild
         id: build_arm64
@@ -419,6 +421,9 @@ jobs:
               for sd in $(echo "$subdeps" | tr ',' ' '); do
                 install_dep "$sd"
               done
+            fi
+            if grep -qE '^[[:space:]]*-?include[[:space:]]+(\./)?\.\./mk/' "$repodir/Makefile" 2>/dev/null; then
+              [ -d "../mk" ] || git clone --depth 1 --branch main https://github.com/tty-pt/mk ../mk
             fi
             make -C "$repodir" PREFIX=/usr
             sudo make -C "$repodir" PREFIX=/usr install

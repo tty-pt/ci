@@ -382,9 +382,11 @@ runs:
         done
 
 
-    - name: Fetch include.mk from tty-pt/mk
+    - name: Fetch legacy include.mk from tty-pt/mk (if required)
       run: |
-        git clone --branch main https://github.com/tty-pt/mk ../mk
+        if grep -qE '^[[:space:]]*-?include[[:space:]]+(\./)?\.\./mk/' Makefile 2>/dev/null; then
+          [ -d "../mk" ] || git clone --depth 1 --branch main https://github.com/tty-pt/mk ../mk
+        fi
       shell: sh
 
     - name: Prep Env (OpenBSD)
@@ -473,10 +475,12 @@ runs:
         PWS="${{ github.workspace }}"
         UPLOAD="$PWS/../${{ inputs.name }}-upload"
         mkdir -p "$UPLOAD"
+        EXTRA_TAR=""
+        if [ -d "$PWS/../mk" ]; then EXTRA_TAR="mk"; fi
         tar czf "$UPLOAD/${{ inputs.name }}.tar.gz" \
           -C "$PWS/.." \
           --exclude-vcs \
-          "${{ inputs.name }}" mk
+          "${{ inputs.name }}" $EXTRA_TAR
 
         scp -o ConnectTimeout=10 -F "$HOME/.ssh/config" \
           "$UPLOAD/${{ inputs.name }}.tar.gz" \

@@ -47,9 +47,12 @@ runs:
           sudo apt-get install -o Dpkg::Options::="--force-overwrite" -y $(echo "$deps" | tr ',' ' ')
         fi
 
-    - name: Fetch mk includes
+    - name: Fetch legacy mk includes (if required)
       shell: sh
-      run: git clone --branch main https://github.com/tty-pt/mk ../mk
+      run: |
+        if grep -qE '^[[:space:]]*-?include[[:space:]]+(\./)?\.\./mk/' Makefile 2>/dev/null; then
+          [ -d "../mk" ] || git clone --depth 1 --branch main https://github.com/tty-pt/mk ../mk
+        fi
 
     - name: Test setup
       if: inputs.setup != ''
