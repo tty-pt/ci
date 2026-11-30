@@ -121,9 +121,43 @@ OFF="$(cat /etc/installurl)/$SUFFIX/"
 doas env PKG_PATH="$MY:$OFF" pkg_add <package>
 ```
 
+## Android (Static C Libraries for NDK)
+
+Prebuilt static libraries (`lib<name>.a`), headers (`include/ttypt/*.h`), and relocatable
+`pkg-config` files (`prefix=${pcfiledir}/../..`) are published per ABI (`arm64-v8a`, `x86_64`):
+```sh
+ABI=arm64-v8a   # or x86_64
+SYSROOT=/tmp/ttypt-android-$ABI
+mkdir -p "$SYSROOT"
+curl -fsSL "https://tty.pt/android/$ABI/<package>-latest-android-$ABI.tar.gz" \
+    | tar -xz -C "$SYSROOT"
+PKG_CONFIG_PATH="$SYSROOT/lib/pkgconfig" pkg-config --cflags --libs <pkg>
+```
+
+## Node.js / WebAssembly (NPM)
+
+All `@tty-pt/*` packages are published to the self-hosted static registry at
+`https://tty.pt/npm/` and attached directly to each repository's GitHub Release
+(with `registry.npmjs.org` maintained as a best-effort mirror).
+
+```sh
+# Point the @tty-pt scope at tty.pt once:
+npm config set @tty-pt:registry https://tty.pt/npm/
+
+# Install any package normally (anonymous public read, no token needed):
+npm install @tty-pt/stele
+```
+
+Or install a specific release tarball directly from GitHub Releases without any registry:
+```sh
+npm install https://github.com/tty-pt/libstele/releases/download/v1.8.0/tty-pt-stele-1.8.0.tgz
+```
+
 ## Building from Source:
 ```sh
-git clone https://github.com/tty-pt/mk.git ../mk
+# libstele ships the portable mk/ rules (share/ttypt/mk/ or sibling ../libstele/mk/)
+git clone https://github.com/tty-pt/libstele.git ../libstele
+make -C ../libstele && sudo make -C ../libstele install
 make
 sudo make install
 ```
