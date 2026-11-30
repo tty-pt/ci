@@ -151,6 +151,7 @@ jobs:
               }"
           fi
 
+          npm config set @tty-pt:registry https://tty.pt/npm/
           npm install --ignore-scripts
 
           # WebAssembly is the portable backend every consumer gets: build it explicitly. 'npm run
@@ -246,6 +247,7 @@ jobs:
           mkdir verify
           cd verify
           npm init -y > /dev/null
+          npm config set @tty-pt:registry https://tty.pt/npm/
           npm install ../pkg/*.tgz
           node ../.ci/scripts/verify-node-addon.mjs "${{ matrix.key }}" "$mode"
 
@@ -262,6 +264,7 @@ jobs:
             mkdir verify-musl
             cd verify-musl
             npm init -y > /dev/null
+            npm config set @tty-pt:registry https://tty.pt/npm/
             npm install ../pkg/*.tgz
             node ../.ci/scripts/verify-node-addon.mjs linux-x64-musl $mode
           "
