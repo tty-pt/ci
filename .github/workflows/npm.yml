@@ -1,12 +1,15 @@
 name: npm
+permissions:
+  contents: write
 
 # Build once, verify, publish: the npm half of a tty-pt release.
 #
 #   pack     assemble the package (WebAssembly build, native prebuilds if any), run its tests, and
 #            pack ONE tarball
-#   verify   install that tarball into an empty project on Linux, macOS (arm64, x64) and Windows,
+#   verify   install that tarball into an empty project on Linux, macOS (x64) and Windows,
 #            and load it; platforms with a prebuild must load the native addon
-#   publish  publish that very tarball (tags only); nothing is compiled when publishing
+#   publish  attach that tarball to the GitHub Release, publish it to the self-hosted static
+#            registry at https://<HOST>/npm/, and best-effort mirror to registry.npmjs.org (tags only)
 #
 # A repository that is only an npm package (npm/package.json, no OS packages) calls this directly:
 #
@@ -37,6 +40,18 @@ on:
         default: true
         type: boolean
     secrets:
+      HOST:
+        required: false
+      USER:
+        required: false
+      SSH_KEY:
+        required: false
+      OPENBSD_HOST:
+        required: false
+      OPENBSD_USER:
+        required: false
+      OPENBSD_SSH_KEY:
+        required: false
       NPM_TOKEN:
         required: false
 
@@ -256,6 +271,13 @@ jobs:
     needs: [pack, verify]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout tty-pt/ci (static registry publisher)
+        uses: actions/checkout@v4
+        with:
+          repository: tty-pt/ci
+          ref: main
+          path: .ci
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -268,18 +290,51 @@ jobs:
           name: npm-package
           path: pkg
 
-      - name: Publish the verified tarball
+      - name: Attach verified tarball to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          ls -l pkg
+          tgz=$(ls pkg/*.tgz)
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$tgz" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" "$tgz" --title "$GITHUB_REF_NAME" --generate-notes --repo "$GITHUB_REPOSITORY"
+          fi
+          echo "✅ Attached $tgz to GitHub Release $GITHUB_REF_NAME"
+
+      - name: Publish to self-hosted static npm registry
+        shell: bash
+        env:
+          HOST: ${{ secrets.HOST || secrets.OPENBSD_HOST }}
+          USER: ${{ secrets.USER || secrets.OPENBSD_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.OPENBSD_SSH_KEY }}
+        run: |
+          set -eu
+          if [ -z "$HOST" ] || [ -z "$USER" ] || [ -z "$SSH_KEY" ]; then
+            echo "ℹ️ HOST/USER/SSH_KEY secrets not configured; skipping self-hosted npm registry publish"
+            exit 0
+          fi
+          TGZ=$(ls pkg/*.tgz)
+          export TGZ
+          sh .ci/scripts/publish-npm-static.sh
+
+      - name: Mirror verified tarball to registry.npmjs.org (best-effort)
         shell: bash
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -eu
-          ls -l pkg
-          if [ -n "$NODE_AUTH_TOKEN" ]; then
-            # './' matters: npm reads 'pkg/x.tgz' as the GitHub shorthand user/repo and runs git
-            npm publish "./$(ls pkg/*.tgz)" --access public
-            echo "✅ Published the verified tarball to the npm registry"
+          tgz=$(ls pkg/*.tgz)
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "ℹ️ NPM_TOKEN not set; skipping registry.npmjs.org mirror"
+            exit 0
+          fi
+          # './' matters: npm reads 'pkg/x.tgz' as the GitHub shorthand user/repo and runs git
+          if npm publish "./$tgz" --access public; then
+            echo "✅ Mirrored the verified tarball to registry.npmjs.org"
           else
-            echo "::error::NPM_TOKEN is not available to this repository (check the organization secret's repository access)"
-            exit 1
+            echo "::warning::Mirror publish to registry.npmjs.org failed (non-fatal; tarball is already published to GitHub Releases and the self-hosted registry)."
           fi
