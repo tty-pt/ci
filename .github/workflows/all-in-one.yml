@@ -201,7 +201,7 @@ jobs:
               { format: "pacman", runner: "ubuntu-latest", image: "ghcr.io/tty-pt/arch-builder:latest" },
               { format: "rpm", runner: "ubuntu-latest", image: "ghcr.io/tty-pt/rocky-builder:latest" },
               { format: "openbsd", runner: "ubuntu-latest" },
-              { format: "brew", arch: "arm64", runner: "macos-15" },
+              { format: "brew", arch: "arm64", runner: "macos-15-intel" },
               { format: "brew", arch: "x86_64", runner: "macos-15-intel" },
               { format: "winget", runner: "windows-latest" },
               { format: "android-lib", runner: "ubuntu-latest" },
@@ -255,6 +255,7 @@ jobs:
         with:
           name: ${{ inputs.name }}
           format: ${{ matrix.format }}
+          arch: ${{ matrix.arch || '' }}
           repo: ${{ matrix.repo }}
           ext: ${{ matrix.format == 'pacman' && 'pkg.tar.*' || '' }}
           deps: ${{ inputs.deps }}

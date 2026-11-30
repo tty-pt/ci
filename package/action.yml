@@ -13,6 +13,10 @@ inputs:
     description: 'Override "format" as target folder'
     required: false
     default: ''
+  arch:
+    description: 'Target architecture override (e.g. arm64 when cross-compiling brew on macos-15-intel)'
+    required: false
+    default: ''
   archs:
     description: 'Architectures to build (macOS only: comma-separated, e.g. "arm64,x86_64")'
     required: false
@@ -186,7 +190,10 @@ runs:
           echo "PREFIX=/usr" >> $GITHUB_ENV
         fi
 
-        arch="$(uname -m)"
+        host_arch="$(uname -m)"
+        arch="${{ inputs.arch }}"
+        [ -n "$arch" ] || arch="$host_arch"
+        echo "host_arch=$host_arch" >> $GITHUB_ENV
         echo "arch=$arch" >> $GITHUB_ENV
         echo "iden=${{ inputs.name }}-${{ inputs.format }}-$arch" >> $GITHUB_ENV
         echo "ofile=${{ inputs.name }}-$VERSION-${{ inputs.format }}-$arch" >> $GITHUB_ENV
@@ -340,15 +347,74 @@ runs:
     - name: Install prerequisites (BREW)
       if: inputs.format == 'brew'
       run: |
+        set -eu
         deps="${{ inputs.deps_brew || inputs.deps }}"
-        echo "deps=$deps" > $GITHUB_ENV
+        echo "deps=$deps" >> $GITHUB_ENV
 
         brew install doxygen make
-        if [ -n "$deps" ]; then
-          for dep in $(echo "$deps" | tr ',' ' '); do
-            brew install "$dep" || true
-            brew list -v "$dep"
-          done
+        if [ "${{ env.arch }}" = "${{ env.host_arch }}" ]; then
+          if [ -n "$deps" ]; then
+            for dep in $(echo "$deps" | tr ',' ' '); do
+              brew install "$dep" || true
+              brew list -v "$dep" || true
+            done
+          fi
+        else
+          SYSROOT="$PWD/.brew-cross-sysroot"
+          rm -rf "$SYSROOT"
+          mkdir -p "$SYSROOT/include" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share"
+          echo "BREW_CROSS_SYSROOT=$SYSROOT" >> $GITHUB_ENV
+
+          TAPDIR="$(brew --repository)/Library/Taps/tty-pt/tap/Formula"
+          seen=" "
+          install_cross_dep() {
+            d="$1"
+            [ -n "$d" ] || return 0
+            case "$seen" in *" $d "*) return 0 ;; esac
+            seen="$seen$d "
+            if [ -f "$TAPDIR/$d.rb" ]; then
+              url="$(awk '/Hardware::CPU\.arm\?/{f=1;next} /else|end/{f=0} f && /url "/{sub(/.*url "/,""); sub(/".*/,""); print; exit}' "$TAPDIR/$d.rb")"
+              if [ -n "$url" ]; then
+                echo "📦 Fetching tty-pt/tap arm64 dep $d: $url"
+                tmp="$SYSROOT/.$d.tar.gz"
+                curl -fsSL --retry 3 "$url" -o "$tmp"
+                tar -xzf "$tmp" -C "$SYSROOT"
+                rm -f "$tmp"
+              fi
+              for sub in $(awk -F'"' '/depends_on "/{print $2}' "$TAPDIR/$d.rb"); do
+                install_cross_dep "$sub"
+              done
+            else
+              echo "📦 Fetching Homebrew arm64 bottle for $d..."
+              tag=""
+              for cand in arm64_sequoia arm64_sonoma all; do
+                if brew fetch --bottle-tag="$cand" "$d" >/dev/null 2>&1; then
+                  tag="$cand"
+                  break
+                fi
+              done
+              if [ -n "$tag" ]; then
+                btar="$(brew --cache --bottle-tag="$tag" "$d")"
+                bwork="$SYSROOT/.bottle-$d"
+                mkdir -p "$bwork"
+                tar -xzf "$btar" -C "$bwork"
+                for sub in include lib share; do
+                  for srcd in "$bwork"/*/*/"$sub"; do
+                    [ -d "$srcd" ] && cp -a "$srcd"/. "$SYSROOT/$sub/"
+                  done
+                done
+                rm -rf "$bwork"
+              fi
+              for sub in $(brew deps --1 "$d" 2>/dev/null || true); do
+                install_cross_dep "$sub"
+              done
+            fi
+          }
+          if [ -n "$deps" ]; then
+            for dep in $(echo "$deps" | tr ',' ' '); do
+              install_cross_dep "$dep"
+            done
+          fi
         fi
       shell: sh
 
@@ -679,17 +745,59 @@ runs:
     - name: Build and stage project
       if: inputs.format == 'brew'
       run: |
-        arch="$(uname -m)"
-        echo "🔧 Building for architecture: $arch"
+        set -eu
+        arch="${{ env.arch }}"
+        host_arch="${{ env.host_arch }}"
+        echo "🔧 Building for architecture: $arch (host: $host_arch)"
         MAKE_CMD="make"
         if command -v gmake >/dev/null 2>&1; then
           MAKE_CMD="gmake"
         fi
-        $MAKE_CMD DESTDIR=$PWD/stage/$arch \
-          PREFIX=${{ env.prefix }}
-        $MAKE_CMD docs || true
-        $MAKE_CMD DESTDIR=$PWD/stage/$arch \
-          PREFIX=${{ env.prefix }} install
+        if [ "$arch" != "$host_arch" ]; then
+          SDK="$(xcrun --sdk macosx --show-sdk-path)"
+          CROSS_CC="$PWD/.brew-cross-cc"
+          cat > "$CROSS_CC" <<EOF
+        #!/bin/sh
+        exec clang -arch $arch -isysroot "$SDK" "\$@"
+        EOF
+          chmod +x "$CROSS_CC"
+          CROSS_CXX="$PWD/.brew-cross-cxx"
+          cat > "$CROSS_CXX" <<EOF
+        #!/bin/sh
+        exec clang++ -arch $arch -isysroot "$SDK" "\$@"
+        EOF
+          chmod +x "$CROSS_CXX"
+          PKG_CONFIG_PATH="${BREW_CROSS_SYSROOT:-}/lib/pkgconfig" \
+          $MAKE_CMD \
+            CROSS_ARCH="$arch" \
+            CC="$CROSS_CC" \
+            CXX="$CROSS_CXX" \
+            add-prefix="${BREW_CROSS_SYSROOT:-}" \
+            DESTDIR="$PWD/stage/$arch" \
+            PREFIX="${{ env.prefix }}"
+          $MAKE_CMD docs || true
+          PKG_CONFIG_PATH="${BREW_CROSS_SYSROOT:-}/lib/pkgconfig" \
+          $MAKE_CMD \
+            CROSS_ARCH="$arch" \
+            CC="$CROSS_CC" \
+            CXX="$CROSS_CXX" \
+            add-prefix="${BREW_CROSS_SYSROOT:-}" \
+            DESTDIR="$PWD/stage/$arch" \
+            PREFIX="${{ env.prefix }}" install
+          for bin in "$PWD/stage/$arch/lib"/*.so "$PWD/stage/$arch/lib"/*.dylib; do
+            [ -f "$bin" ] || continue
+            lipo -archs "$bin" | grep -qw "$arch" || {
+              echo "❌ $bin does not match target arch $arch" >&2
+              exit 1
+            }
+          done
+        else
+          $MAKE_CMD DESTDIR=$PWD/stage/$arch \
+            PREFIX=${{ env.prefix }}
+          $MAKE_CMD docs || true
+          $MAKE_CMD DESTDIR=$PWD/stage/$arch \
+            PREFIX=${{ env.prefix }} install
+        fi
 
         mkdir -p ${{ env.iden }}
         TAR="${{ env.iden }}/${{ env.ofile }}.tar.gz"
@@ -1284,6 +1392,8 @@ runs:
       if: inputs.node_addon == 'true' && (inputs.format == 'rpm' || inputs.format == 'apk' || inputs.format == 'brew')
       env:
         NODE_ADDON_LIBS: ${{ inputs.node_addon_libs }}
+        NODE_ADDON_ARCH: ${{ env.arch }}
+        NODE_ADDON_PREFIX: ${{ env.BREW_CROSS_SYSROOT || '' }}
         ACTION_PATH: ${{ github.action_path }}
       run: |
         if ls npm/native/*_napi.c > /dev/null 2>&1; then

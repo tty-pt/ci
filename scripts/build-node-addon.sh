@@ -47,10 +47,12 @@ case "$(uname -s)" in
 	MINGW*|MSYS*|CYGWIN*) os=win32 ;;
 	*) die "unsupported OS $(uname -s)" ;;
 esac
-case "$(uname -m)" in
+host_arch=$(uname -m)
+target_arch=${NODE_ADDON_ARCH:-$host_arch}
+case "$target_arch" in
 	x86_64|amd64) cpu=x64 ;;
 	aarch64|arm64) cpu=arm64 ;;
-	*) die "unsupported CPU $(uname -m)" ;;
+	*) die "unsupported CPU $target_arch" ;;
 esac
 key=$os-$cpu
 if [ "$os" = linux ]; then
@@ -129,6 +131,10 @@ inc=$work/package/include
 def=$work/package/def
 
 cflags="-O2 -DNODE_GYP_MODULE_NAME=$stem -DBUILDING_NODE_EXTENSION -I$inc -Iinclude -I$prefix/include"
+if [ "$os" = darwin ] && [ "$target_arch" != "$host_arch" ]; then
+	macos_sdk=$(xcrun --sdk macosx --show-sdk-path)
+	cflags="-arch $target_arch -isysroot $macos_sdk $cflags"
+fi
 libdirs="-L./lib -L$prefix/lib"
 out=$stage/$stem.node
 
@@ -273,7 +279,16 @@ case "$os" in
 esac
 
 # ---- self-test: load it with the build's library paths hidden ---------------------------------
-if command -v node >/dev/null 2>&1; then
+if [ "$target_arch" != "$host_arch" ]; then
+	if [ "$os" = darwin ]; then
+		for f in "$stage"/*; do
+			lipo -archs "$f" | grep -qw "$target_arch" || die "$f does not match target arch $target_arch"
+		done
+		echo "   cross-arch verification ok: all bundled binaries are $target_arch"
+	else
+		echo "   cross-arch build ($host_arch -> $target_arch): runtime self-test skipped"
+	fi
+elif command -v node >/dev/null 2>&1; then
 	addon=$out
 	if [ "$os" = win32 ] && command -v cygpath >/dev/null 2>&1; then addon=$(cygpath -m "$out"); fi
 	env -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH node -e '
