@@ -58,6 +58,11 @@ on:
         required: false
         default: ''
         type: string
+      deps_android:
+        description: 'Android static library dependency names'
+        required: false
+        default: ''
+        type: string
       deps_aur:
         description: 'Arch AUR dependency names'
         required: false
@@ -181,7 +186,7 @@ jobs:
         run: echo "Shared test phase disabled"
 
   package:
-    if: inputs.run_package && (contains(format(',{0},', inputs.publish_to), ',deb,') || contains(format(',{0},', inputs.publish_to), ',apk,') || contains(format(',{0},', inputs.publish_to), ',pacman,') || contains(format(',{0},', inputs.publish_to), ',rpm,') || contains(format(',{0},', inputs.publish_to), ',openbsd,') || contains(format(',{0},', inputs.publish_to), ',brew,') || contains(format(',{0},', inputs.publish_to), ',winget,'))
+    if: inputs.run_package && (contains(format(',{0},', inputs.publish_to), ',deb,') || contains(format(',{0},', inputs.publish_to), ',apk,') || contains(format(',{0},', inputs.publish_to), ',pacman,') || contains(format(',{0},', inputs.publish_to), ',rpm,') || contains(format(',{0},', inputs.publish_to), ',openbsd,') || contains(format(',{0},', inputs.publish_to), ',brew,') || contains(format(',{0},', inputs.publish_to), ',winget,') || contains(format(',{0},', inputs.publish_to), ',android-lib,'))
     needs: test
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image || null }}
@@ -211,6 +216,8 @@ jobs:
             runner: macos-15-intel
           - format: winget
             runner: windows-latest
+          - format: android-lib
+            runner: ubuntu-latest
 
     steps:
       - name: Package for ${{ matrix.format }} (${{ matrix.arch || 'default' }})
@@ -231,6 +238,7 @@ jobs:
           deps_openbsd: ${{ inputs.deps_openbsd || '' }}
           deps_winget: ${{ inputs.deps_winget || '' }}
           deps_winget_tty: ${{ inputs.deps_winget_tty || '' }}
+          deps_android: ${{ inputs.deps_android || '' }}
           gpg_key: ${{ secrets.GPG_PRIVATE_KEY }}
           gpg_pass: ${{ secrets.GPG_PASSPHRASE }}
           gpg_keyid: ${{ secrets.GPG_KEYID }}
@@ -267,6 +275,8 @@ jobs:
           - format: brew
             runner: ubuntu-latest
           - format: winget
+            runner: ubuntu-latest
+          - format: android-lib
             runner: ubuntu-latest
 
     steps:

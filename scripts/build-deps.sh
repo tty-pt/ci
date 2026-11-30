@@ -13,6 +13,14 @@ SYSROOT="${SYSROOT:?SYSROOT must be set}"
 SRC_CACHE="${SRC_CACHE:-$(dirname "$SYSROOT")/.dep-cache}"
 WORK_DIR="${WORK_DIR:-$SYSROOT/.dep-build}"
 JOBS="${JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
+DEPS="${DEPS:-xxhash json-c openssl}"
+
+want_dep() {
+	case " $DEPS " in
+		*" $1 "*) return 0 ;;
+		*) return 1 ;;
+	esac
+}
 
 # Pinned upstream release versions + SHA-256 digests.
 XXHASH_VER="0.8.3"
@@ -113,7 +121,7 @@ case "$TARGET" in
 esac
 
 # 1. xxHash (static libxxhash.a + headers)
-if [ ! -f "$SYSROOT/lib/libxxhash.a" ]; then
+if want_dep xxhash && [ ! -f "$SYSROOT/lib/libxxhash.a" ]; then
 	tarball="$SRC_CACHE/xxHash-${XXHASH_VER}.tar.gz"
 	fetch_verified "$XXHASH_URL" "$tarball" "$XXHASH_SHA256"
 	rm -rf "$WORK_DIR/xxHash-${XXHASH_VER}"
@@ -126,7 +134,7 @@ if [ ! -f "$SYSROOT/lib/libxxhash.a" ]; then
 fi
 
 # 2. json-c (static libjson-c.a + <json-c/*.h>)
-if [ ! -f "$SYSROOT/lib/libjson-c.a" ]; then
+if want_dep json-c && [ ! -f "$SYSROOT/lib/libjson-c.a" ]; then
 	tarball="$SRC_CACHE/json-c-${JSONC_VER}.tar.gz"
 	fetch_verified "$JSONC_URL" "$tarball" "$JSONC_SHA256"
 	rm -rf "$WORK_DIR/json-c-json-c-${JSONC_VER}" "$WORK_DIR/json-c-build"
@@ -147,7 +155,7 @@ if [ ! -f "$SYSROOT/lib/libjson-c.a" ]; then
 fi
 
 # 3. OpenSSL 3.x (static libssl.a + libcrypto.a + <openssl/*.h>)
-if [ ! -f "$SYSROOT/lib/libssl.a" ] || [ ! -f "$SYSROOT/lib/libcrypto.a" ]; then
+if want_dep openssl && { [ ! -f "$SYSROOT/lib/libssl.a" ] || [ ! -f "$SYSROOT/lib/libcrypto.a" ]; }; then
 	tarball="$SRC_CACHE/openssl-${OPENSSL_VER}.tar.gz"
 	fetch_verified "$OPENSSL_URL" "$tarball" "$OPENSSL_SHA256"
 	rm -rf "$WORK_DIR/openssl-${OPENSSL_VER}"
@@ -166,4 +174,4 @@ fi
 
 rm -rf "$WORK_DIR"
 echo "==> [deps] Third-party static deps ready in $SYSROOT:"
-ls -la "$SYSROOT/lib"/libxxhash.a "$SYSROOT/lib"/libjson-c.a "$SYSROOT/lib"/libssl.a "$SYSROOT/lib"/libcrypto.a
+ls -la "$SYSROOT/lib"/lib*.a 2>/dev/null || true

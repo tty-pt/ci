@@ -61,6 +61,10 @@ inputs:
     description: 'tty.pt-hosted winget deps to fetch+install from tty.pt/winget (space-separated bare names e.g. "libqsys")'
     required: false
     default: ''
+  deps_android:
+    description: 'Android static library dependency names (comma/space-separated; defaults to deps / deps_deb)'
+    required: false
+    default: ''
   abuild_key:
     description: 'ABUILD key'
     required: false
@@ -649,7 +653,7 @@ runs:
       shell: sh
 
     - name: Build and stage project
-      if: inputs.format != 'brew' && inputs.format != 'openbsd' && inputs.format != 'winget'
+      if: inputs.format != 'brew' && inputs.format != 'openbsd' && inputs.format != 'winget' && inputs.format != 'android-lib'
       run: |
         export PATH="/usr/bin:/bin:$PATH"
         make DESTDIR=$PWD/stage
@@ -689,6 +693,19 @@ runs:
         echo "✓ Built macOS $arch artifacts:"
         ls -lh "$TAR" "$PKG"
       shell: sh
+
+    - name: Build and stage project (ANDROID-LIB)
+      if: inputs.format == 'android-lib'
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        VERSION: ${{ env.VERSION }}
+        OUT_DIR: ${{ env.iden }}
+        HOST: ${{ inputs.host }}
+        DEPS_RAW: ${{ inputs.deps_android || inputs.deps || inputs.deps_deb || '' }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        sh "$ACTION_PATH/../scripts/package-android-lib.sh"
 
     - name: Build and stage project (WINGET)
       if: inputs.format == 'winget'
@@ -951,7 +968,7 @@ runs:
         Remove-Item -Recurse -Force zip, installer.iss, Output -ErrorAction SilentlyContinue
 
     - name: Loopback GPG entry
-      if: inputs.gpg_key != '' && inputs.format != 'winget'
+      if: inputs.gpg_key != '' && inputs.format != 'winget' && inputs.format != 'android-lib'
       run: |
           export GPG_TTY=$(tty || true)
           mkdir -p ~/.gnupg
