@@ -176,7 +176,57 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      has_package: ${{ steps.plan.outputs.has_package }}
+      package_matrix: ${{ steps.plan.outputs.package_matrix }}
+      publish_matrix: ${{ steps.plan.outputs.publish_matrix }}
     steps:
+      - name: Plan package and publish matrices
+        id: plan
+        shell: bash
+        env:
+          PUBLISH_TO: ${{ inputs.publish_to }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const want = new Set(
+              (process.env.PUBLISH_TO || "")
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean)
+            );
+            const pkgAll = [
+              { format: "deb", runner: "ubuntu-latest", image: "ghcr.io/tty-pt/ubuntu-builder:latest" },
+              { format: "apk", runner: "ubuntu-latest", image: "ghcr.io/tty-pt/alpine-builder:latest" },
+              { format: "pacman", runner: "ubuntu-latest", image: "ghcr.io/tty-pt/arch-builder:latest" },
+              { format: "rpm", runner: "ubuntu-latest", image: "ghcr.io/tty-pt/rocky-builder:latest" },
+              { format: "openbsd", runner: "ubuntu-latest" },
+              { format: "brew", arch: "arm64", runner: "macos-15" },
+              { format: "brew", arch: "x86_64", runner: "macos-15-intel" },
+              { format: "winget", runner: "windows-latest" },
+              { format: "android-lib", runner: "ubuntu-latest" },
+              { format: "ios-lib", runner: "macos-15-intel" },
+            ];
+            const pubAll = [
+              { format: "deb", runner: "ubuntu-latest", image: "ghcr.io/tty-pt/ubuntu-builder:latest" },
+              { format: "apk", runner: "ubuntu-latest", image: "ghcr.io/tty-pt/alpine-builder:latest" },
+              { format: "pacman", runner: "ubuntu-latest", image: "ghcr.io/tty-pt/arch-builder:latest" },
+              { format: "rpm", runner: "ubuntu-latest", image: "ghcr.io/tty-pt/rocky-builder:latest" },
+              { format: "openbsd", runner: "ubuntu-latest" },
+              { format: "brew", runner: "ubuntu-latest" },
+              { format: "winget", runner: "ubuntu-latest" },
+              { format: "android-lib", runner: "ubuntu-latest" },
+              { format: "ios-lib", runner: "ubuntu-latest" },
+            ];
+            const pkg = pkgAll.filter((x) => want.has(x.format));
+            const pub = pubAll.filter((x) => want.has(x.format));
+            fs.appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              "has_package=" + (pkg.length > 0 ? "true" : "false") + "\n" +
+              "package_matrix=" + JSON.stringify({ include: pkg }) + "\n" +
+              "publish_matrix=" + JSON.stringify({ include: pub }) + "\n"
+            );
+          '
       - name: Run shared test phase
         if: inputs.run_tests
         uses: tty-pt/ci/test@main
@@ -191,44 +241,16 @@ jobs:
         run: echo "Shared test phase disabled"
 
   package:
-    if: inputs.run_package && (contains(format(',{0},', inputs.publish_to), ',deb,') || contains(format(',{0},', inputs.publish_to), ',apk,') || contains(format(',{0},', inputs.publish_to), ',pacman,') || contains(format(',{0},', inputs.publish_to), ',rpm,') || contains(format(',{0},', inputs.publish_to), ',openbsd,') || contains(format(',{0},', inputs.publish_to), ',brew,') || contains(format(',{0},', inputs.publish_to), ',winget,') || contains(format(',{0},', inputs.publish_to), ',android-lib,') || contains(format(',{0},', inputs.publish_to), ',ios-lib,'))
+    if: inputs.run_package && needs.test.outputs.has_package == 'true'
     needs: test
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image || null }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - format: deb
-            runner: ubuntu-latest
-            image: ghcr.io/tty-pt/ubuntu-builder:latest
-          - format: apk
-            runner: ubuntu-latest
-            image: ghcr.io/tty-pt/alpine-builder:latest
-          - format: pacman
-            runner: ubuntu-latest
-            image: ghcr.io/tty-pt/arch-builder:latest
-          - format: rpm
-            runner: ubuntu-latest
-            image: ghcr.io/tty-pt/rocky-builder:latest
-          - format: openbsd
-            runner: ubuntu-latest
-          - format: brew
-            arch: arm64
-            runner: macos-15
-          - format: brew
-            arch: x86_64
-            runner: macos-15-intel
-          - format: winget
-            runner: windows-latest
-          - format: android-lib
-            runner: ubuntu-latest
-          - format: ios-lib
-            runner: macos-15-intel
+      matrix: ${{ fromJson(needs.test.outputs.package_matrix) }}
 
     steps:
       - name: Package for ${{ matrix.format }} (${{ matrix.arch || 'default' }})
-        if: contains(format(',{0},', inputs.publish_to), format(',{0},', matrix.format))
         uses: tty-pt/ci/package@main
         with:
           name: ${{ inputs.name }}
@@ -258,40 +280,16 @@ jobs:
           node_addon: ${{ inputs.publish_npm && 'true' || 'false' }}
 
   publish:
-    if: inputs.run_package && inputs.run_publish
-    needs: package
+    if: inputs.run_package && inputs.run_publish && needs.test.outputs.has_package == 'true'
+    needs: [test, package]
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image || null }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - format: deb
-            runner: ubuntu-latest
-            image: ghcr.io/tty-pt/ubuntu-builder:latest
-          - format: apk
-            runner: ubuntu-latest
-            image: ghcr.io/tty-pt/alpine-builder:latest
-          - format: pacman
-            runner: ubuntu-latest
-            image: ghcr.io/tty-pt/arch-builder:latest
-          - format: rpm
-            runner: ubuntu-latest
-            image: ghcr.io/tty-pt/rocky-builder:latest
-          - format: openbsd
-            runner: ubuntu-latest
-          - format: brew
-            runner: ubuntu-latest
-          - format: winget
-            runner: ubuntu-latest
-          - format: android-lib
-            runner: ubuntu-latest
-          - format: ios-lib
-            runner: ubuntu-latest
+      matrix: ${{ fromJson(needs.test.outputs.publish_matrix) }}
 
     steps:
       - name: Publish ${{ matrix.format }}
-        if: contains(format(',{0},', inputs.publish_to), format(',{0},', matrix.format))
         uses: tty-pt/ci/publish@main
         with:
           name: ${{ inputs.name }}
