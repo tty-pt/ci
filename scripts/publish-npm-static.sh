@@ -141,7 +141,7 @@ remote_pkg_dir="$REMOTE_ROOT"
 if [ -n "$PKG_SCOPE" ]; then
   remote_pkg_dir="$REMOTE_ROOT/$PKG_SCOPE"
 fi
-ssh -F "$SSH_CFG" "$HOST" "mkdir -p '$REMOTE_ROOT/-' '$remote_pkg_dir'"
+ssh -n -F "$SSH_CFG" "$HOST" "mkdir -p '$REMOTE_ROOT/-' '$remote_pkg_dir'"
 
 # Pull existing packument (if this package was published before) so we merge versions.
 if scp -F "$SSH_CFG" "${HOST}:${REMOTE_ROOT}/${PKG_REL}" "$WORK/existing.json" 2>/dev/null; then

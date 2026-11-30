@@ -81,7 +81,7 @@ while IFS= read -r pkg; do
     fail=$((fail + 1))
     continue
   fi
-  if TGZ="$tgz" sh "$PUBLISHER"; then
+  if TGZ="$tgz" sh "$PUBLISHER" </dev/null; then
     ok=$((ok + 1))
   else
     echo "❌ Failed to publish $pkg@$ver" >&2
