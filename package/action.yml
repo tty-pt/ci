@@ -395,14 +395,10 @@ runs:
               done
             else
               echo "📦 Fetching Homebrew arm64 bottle for $d..."
-              tag=""
-              for cand in arm64_sequoia arm64_sonoma all; do
-                if brew fetch --bottle-tag="$cand" "$d" >/dev/null 2>&1; then
-                  tag="$cand"
-                  break
-                fi
-              done
+              tag="$(brew info --json=v2 "$d" | python3 -c 'import sys, json; files = json.load(sys.stdin).get("formulae", [{}])[0].get("bottle", {}).get("stable", {}).get("files", {}); cands = ["arm64_sequoia", "arm64_sonoma", "arm64_ventura", "arm64_tahoe", "arm64_golden_gate", "all"] + [k for k in files if k.startswith("arm64_") and "linux" not in k]; print(next((c for c in cands if c in files), ""))' || true)"
               if [ -n "$tag" ]; then
+                echo "   using bottle tag: $tag"
+                brew fetch --force-bottle --bottle-tag="$tag" "$d"
                 btar="$(brew --cache --bottle-tag="$tag" "$d")"
                 bwork="$SYSROOT/.bottle-$d"
                 mkdir -p "$bwork"
@@ -413,6 +409,9 @@ runs:
                   done
                 done
                 rm -rf "$bwork"
+              else
+                echo "❌ No Homebrew arm64 bottle available for $d" >&2
+                exit 1
               fi
               for sub in $(brew deps --1 "$d" 2>/dev/null || true); do
                 install_cross_dep "$sub"
