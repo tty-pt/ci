@@ -33,6 +33,11 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 
 command -v xcrun >/dev/null 2>&1 || { echo "ERROR: xcrun not found (must run on macOS with Xcode)" >&2; exit 1; }
 
+MAKE_CMD="${MAKE_CMD:-make}"
+if [ "$MAKE_CMD" = "make" ] && command -v gmake >/dev/null 2>&1; then
+	MAKE_CMD="gmake"
+fi
+
 # Classify dependencies into third-party static builds vs first-party tty-pt sysroot tarballs.
 third_party_deps=""
 tty_deps=""
@@ -177,7 +182,7 @@ for slice in $IOS_SLICES; do
 	PKG_CONFIG_PATH="$SYSROOT/lib/pkgconfig" \
 	PKG_CONFIG_LIBDIR="$SYSROOT/lib/pkgconfig" \
 	TTYPT_MK="${MK_OVERRIDE:-${TTYPT_MK:-}}" \
-	make \
+	"$MAKE_CMD" \
 		cross=iOS \
 		CROSS_ARCH="$CROSS_ARCH" \
 		CC="$CC" \
@@ -191,7 +196,7 @@ for slice in $IOS_SLICES; do
 
 	if grep -q '^install-mk:' Makefile 2>/dev/null; then
 		TTYPT_MK="${MK_OVERRIDE:-${TTYPT_MK:-}}" \
-		make \
+		"$MAKE_CMD" \
 			cross=iOS \
 			CROSS_ARCH="$CROSS_ARCH" \
 			CC="$CC" \

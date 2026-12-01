@@ -841,6 +841,9 @@ runs:
         DEPS_RAW: ${{ inputs.deps_ios || inputs.deps || inputs.deps_brew || '' }}
         ACTION_PATH: ${{ github.action_path }}
       run: |
+        if ! command -v gmake >/dev/null 2>&1; then
+          brew install make
+        fi
         sh "$ACTION_PATH/../scripts/package-ios-lib.sh"
 
     - name: Build and stage project (WINGET)
