@@ -625,9 +625,11 @@ runs:
 
         cd ${{ inputs.name }}
 
-        make DESTDIR=$PWD/stage
-        make docs || true
-        make DESTDIR=../$stage install
+        MK_INC_OPT=""
+        [ -d /usr/local/share/mk ] && MK_INC_OPT="-I /usr/local/share/mk"
+        make $MK_INC_OPT DESTDIR=$PWD/stage
+        make $MK_INC_OPT docs || true
+        make $MK_INC_OPT DESTDIR=../$stage install
         cd ../$stage
         date +%s > /usr/src/ci-chroot.lock/heartbeat
 
@@ -767,17 +769,19 @@ runs:
         exec clang++ -arch $arch -isysroot "$SDK" "\$@"
         EOF
           chmod +x "$CROSS_CXX"
+          BREW_MK_OPT=""
+          [ -d "${BREW_CROSS_SYSROOT:-}/include" ] && BREW_MK_OPT="-I ${BREW_CROSS_SYSROOT}/include"
           PKG_CONFIG_PATH="${BREW_CROSS_SYSROOT:-}/lib/pkgconfig" \
-          $MAKE_CMD \
+          $MAKE_CMD $BREW_MK_OPT \
             CROSS_ARCH="$arch" \
             CC="$CROSS_CC" \
             CXX="$CROSS_CXX" \
             add-prefix="${BREW_CROSS_SYSROOT:-}" \
             DESTDIR="$PWD/stage/$arch" \
             PREFIX="${{ env.prefix }}"
-          $MAKE_CMD docs || true
+          $MAKE_CMD $BREW_MK_OPT docs || true
           PKG_CONFIG_PATH="${BREW_CROSS_SYSROOT:-}/lib/pkgconfig" \
-          $MAKE_CMD \
+          $MAKE_CMD $BREW_MK_OPT \
             CROSS_ARCH="$arch" \
             CC="$CROSS_CC" \
             CXX="$CROSS_CXX" \
@@ -792,10 +796,11 @@ runs:
             }
           done
         else
-          $MAKE_CMD DESTDIR=$PWD/stage/$arch \
+          BREW_MK_OPT="-I $(brew --prefix)/include"
+          $MAKE_CMD $BREW_MK_OPT DESTDIR=$PWD/stage/$arch \
             PREFIX=${{ env.prefix }}
-          $MAKE_CMD docs || true
-          $MAKE_CMD DESTDIR=$PWD/stage/$arch \
+          $MAKE_CMD $BREW_MK_OPT docs || true
+          $MAKE_CMD $BREW_MK_OPT DESTDIR=$PWD/stage/$arch \
             PREFIX=${{ env.prefix }} install
         fi
 
@@ -852,9 +857,9 @@ runs:
       run: |
         export PATH="/mingw64/bin:/usr/bin:/bin:$PATH"
         export cross=MinGW64
-        make DESTDIR=$PWD/stage PREFIX=/mingw64
-        make docs || true
-        make DESTDIR=$PWD/stage PREFIX=/mingw64 install
+        make -I /mingw64/include DESTDIR=$PWD/stage PREFIX=/mingw64
+        make -I /mingw64/include docs || true
+        make -I /mingw64/include DESTDIR=$PWD/stage PREFIX=/mingw64 install
 
         mkdir -p stage/mingw64/bin
         collect_msix_deps() {

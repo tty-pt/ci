@@ -172,6 +172,21 @@ for slice in $IOS_SLICES; do
 		fi
 	fi
 
+	MK_INC_DIR=""
+	if [ -f "$SYSROOT/include/ttypt/include.mk" ]; then
+		MK_INC_DIR="$SYSROOT/include"
+	elif [ -n "${MK_TOOLS:-}" ] && [ -f "$MK_TOOLS/include/ttypt/include.mk" ]; then
+		MK_INC_DIR="$MK_TOOLS/include"
+	elif [ -n "${MK_TOOLS:-}" ] && [ -f "$MK_TOOLS/mk/ttypt/include.mk" ]; then
+		MK_INC_DIR="$MK_TOOLS/mk"
+	elif [ -f "mk/ttypt/include.mk" ]; then
+		MK_INC_DIR="$PWD/mk"
+	elif [ -f "../libstele/mk/ttypt/include.mk" ]; then
+		MK_INC_DIR="$(CDPATH= cd -- ../libstele/mk && pwd)"
+	fi
+	set --
+	[ -n "$MK_INC_DIR" ] && set -- -I "$MK_INC_DIR"
+
 	# Clean objects/archives between slices (including nested src/*/*.o).
 	if [ -d src ]; then
 		find src \( -name '*.o' -o -name '*.o.d' \) -delete
@@ -182,7 +197,7 @@ for slice in $IOS_SLICES; do
 	PKG_CONFIG_PATH="$SYSROOT/lib/pkgconfig" \
 	PKG_CONFIG_LIBDIR="$SYSROOT/lib/pkgconfig" \
 	TTYPT_MK="${MK_OVERRIDE:-${TTYPT_MK:-}}" \
-	"$MAKE_CMD" \
+	"$MAKE_CMD" "$@" \
 		cross=iOS \
 		CROSS_ARCH="$CROSS_ARCH" \
 		CC="$CC" \
@@ -196,7 +211,7 @@ for slice in $IOS_SLICES; do
 
 	if grep -q '^install-mk:' Makefile 2>/dev/null; then
 		TTYPT_MK="${MK_OVERRIDE:-${TTYPT_MK:-}}" \
-		"$MAKE_CMD" \
+		"$MAKE_CMD" "$@" \
 			cross=iOS \
 			CROSS_ARCH="$CROSS_ARCH" \
 			CC="$CC" \

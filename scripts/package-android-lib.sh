@@ -188,6 +188,21 @@ for abi in $ANDROID_ABIS; do
 		fi
 	fi
 
+	MK_INC_DIR=""
+	if [ -f "$SYSROOT/include/ttypt/include.mk" ]; then
+		MK_INC_DIR="$SYSROOT/include"
+	elif [ -n "${MK_TOOLS:-}" ] && [ -f "$MK_TOOLS/include/ttypt/include.mk" ]; then
+		MK_INC_DIR="$MK_TOOLS/include"
+	elif [ -n "${MK_TOOLS:-}" ] && [ -f "$MK_TOOLS/mk/ttypt/include.mk" ]; then
+		MK_INC_DIR="$MK_TOOLS/mk"
+	elif [ -f "mk/ttypt/include.mk" ]; then
+		MK_INC_DIR="$PWD/mk"
+	elif [ -f "../libstele/mk/ttypt/include.mk" ]; then
+		MK_INC_DIR="$(CDPATH= cd -- ../libstele/mk && pwd)"
+	fi
+	set --
+	[ -n "$MK_INC_DIR" ] && set -- -I "$MK_INC_DIR"
+
 	# Clean objects/archives between ABIs (including nested src/*/*.o).
 	if [ -d src ]; then
 		find src \( -name '*.o' -o -name '*.o.d' \) -delete
@@ -198,7 +213,7 @@ for abi in $ANDROID_ABIS; do
 	PKG_CONFIG_PATH="$SYSROOT/lib/pkgconfig" \
 	PKG_CONFIG_LIBDIR="$SYSROOT/lib/pkgconfig" \
 	TTYPT_MK="${MK_OVERRIDE:-${TTYPT_MK:-}}" \
-	make \
+	make "$@" \
 		cross=Android \
 		CROSS_ARCH="$CROSS_ARCH" \
 		CC="$CC" \
@@ -212,7 +227,7 @@ for abi in $ANDROID_ABIS; do
 
 	if grep -q '^install-mk:' Makefile 2>/dev/null; then
 		TTYPT_MK="${MK_OVERRIDE:-${TTYPT_MK:-}}" \
-		make \
+		make "$@" \
 			cross=Android \
 			CROSS_ARCH="$CROSS_ARCH" \
 			CC="$CC" \
