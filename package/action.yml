@@ -395,25 +395,25 @@ runs:
               done
             else
               echo "📦 Fetching Homebrew arm64 bottle for $d..."
-              tag="$(brew info --json=v2 "$d" | python3 -c 'import sys, json; files = json.load(sys.stdin).get("formulae", [{}])[0].get("bottle", {}).get("stable", {}).get("files", {}); cands = ["arm64_sequoia", "arm64_sonoma", "arm64_ventura", "arm64_tahoe", "arm64_golden_gate", "all"] + [k for k in files if k.startswith("arm64_") and "linux" not in k]; print(next((c for c in cands if c in files), ""))' || true)"
-              if [ -n "$tag" ]; then
-                echo "   using bottle tag: $tag"
-                brew fetch --force-bottle --bottle-tag="$tag" "$d"
-                btar="$(brew --cache --bottle-tag="$tag" "$d")"
-                bwork="$SYSROOT/.bottle-$d"
-                mkdir -p "$bwork"
-                tar -xzf "$btar" -C "$bwork"
-                for sub in include lib share; do
-                  for srcd in "$bwork"/*/*/"$sub"; do
-                    [ -d "$srcd" ] && cp -a "$srcd"/. "$SYSROOT/$sub/"
-                  done
+              fjson="$SYSROOT/.formula-$d.json"
+              curl -fsSL --retry 3 "https://formulae.brew.sh/api/formula/$d.json" -o "$fjson"
+              burl="$(python3 -c 'import sys, json; files = json.load(open(sys.argv[1])).get("bottle", {}).get("stable", {}).get("files", {}); cands = ["arm64_sequoia", "arm64_sonoma", "arm64_ventura", "arm64_tahoe", "arm64_golden_gate", "all"] + [k for k in files if k.startswith("arm64_") and "linux" not in k]; tag = next((c for c in cands if c in files), ""); print(files[tag]["url"] if tag else "")' "$fjson")"
+              [ -n "$burl" ] || { echo "❌ No Homebrew arm64 bottle available for $d" >&2; exit 1; }
+              echo "   downloading $burl"
+              btar="$SYSROOT/.bottle-$d.tar.gz"
+              curl -fsSL --retry 3 -H "Authorization: Bearer QQ==" "$burl" -o "$btar"
+              bwork="$SYSROOT/.bottle-$d"
+              mkdir -p "$bwork"
+              tar -xzf "$btar" -C "$bwork"
+              for sub in include lib share; do
+                for srcd in "$bwork"/*/*/"$sub"; do
+                  [ -d "$srcd" ] && cp -a "$srcd"/. "$SYSROOT/$sub/"
                 done
-                rm -rf "$bwork"
-              else
-                echo "❌ No Homebrew arm64 bottle available for $d" >&2
-                exit 1
-              fi
-              for sub in $(brew deps --1 "$d" 2>/dev/null || true); do
+              done
+              rm -rf "$bwork" "$btar"
+              subdeps="$(python3 -c 'import sys, json; print(" ".join(json.load(open(sys.argv[1])).get("dependencies", [])))' "$fjson")"
+              rm -f "$fjson"
+              for sub in $subdeps; do
                 install_cross_dep "$sub"
               done
             fi
