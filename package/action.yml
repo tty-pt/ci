@@ -401,7 +401,12 @@ runs:
             else
               echo "📦 Fetching Homebrew arm64 bottle for $d..."
               fjson="$SYSROOT/.formula-$d.json"
-              curl -fsSL --retry 3 "https://formulae.brew.sh/api/formula/$d.json" -o "$fjson"
+              if ! curl -fsSL --retry 3 "https://formulae.brew.sh/api/formula/$d.json" -o "$fjson" 2>/dev/null; then
+                canon="$(brew info --json=v2 "$d" 2>/dev/null | python3 -c 'import sys,json; f=json.load(sys.stdin).get("formulae",[]); print(f[0]["name"] if f else "")' || true)"
+                [ -n "$canon" ] || { echo "❌ Unknown Homebrew formula: $d" >&2; exit 1; }
+                echo "   resolved alias $d -> $canon"
+                curl -fsSL --retry 3 "https://formulae.brew.sh/api/formula/$canon.json" -o "$fjson"
+              fi
               burl="$(python3 -c 'import sys, json; files = json.load(open(sys.argv[1])).get("bottle", {}).get("stable", {}).get("files", {}); cands = ["arm64_sequoia", "arm64_sonoma", "arm64_ventura", "arm64_tahoe", "arm64_golden_gate", "all"] + [k for k in files if k.startswith("arm64_") and "linux" not in k]; tag = next((c for c in cands if c in files), ""); print(files[tag]["url"] if tag else "")' "$fjson")"
               [ -n "$burl" ] || { echo "❌ No Homebrew arm64 bottle available for $d" >&2; exit 1; }
               echo "   downloading $burl"
@@ -641,6 +646,13 @@ runs:
 
         cd ${{ inputs.name }}
 
+        export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+        if ! command -v chmod >/dev/null 2>&1; then
+          mkdir -p /tmp/ci-shims
+          printf '%s\n' '#!/bin/sh' 'mode="$1"; shift' 'for f in "$@"; do [ -e "$f" ] || continue; install -m "$mode" "$f" "$f.__chmod_tmp" && mv -f "$f.__chmod_tmp" "$f"; done' > /tmp/ci-shims/chmod
+          install -m 755 /tmp/ci-shims/chmod /tmp/ci-shims/chmod.x && mv -f /tmp/ci-shims/chmod.x /tmp/ci-shims/chmod
+          export PATH="/tmp/ci-shims:$PATH"
+        fi
         MK_INC_OPT=""
         [ -d /usr/local/share/mk ] && MK_INC_OPT="-I /usr/local/share/mk"
         make $MK_INC_OPT DESTDIR=$PWD/stage
@@ -814,11 +826,26 @@ runs:
             }
           done
         else
-          BREW_MK_OPT="-I $(brew --prefix)/include"
-          $MAKE_CMD $BREW_MK_OPT DESTDIR=$PWD/stage/$arch \
+          BREW_PFX="$(brew --prefix)"
+          BREW_MK_OPT="-I $BREW_PFX/include"
+          KEG_PREFIXES=""
+          KEG_PCPATH=""
+          for dep in $(echo "${deps:-}" | tr ',' ' '); do
+            [ -n "$dep" ] || continue
+            dpfx="$(brew --prefix "$dep" 2>/dev/null || true)"
+            if [ -n "$dpfx" ] && [ "$dpfx" != "$BREW_PFX" ] && [ -d "$dpfx" ]; then
+              case " $KEG_PREFIXES " in *" $dpfx "*) ;; *)
+                KEG_PREFIXES="${KEG_PREFIXES:+$KEG_PREFIXES }$dpfx"
+                [ -d "$dpfx/lib/pkgconfig" ] && KEG_PCPATH="${KEG_PCPATH:+$KEG_PCPATH:}$dpfx/lib/pkgconfig"
+              ;; esac
+            fi
+          done
+          PKG_CONFIG_PATH="${KEG_PCPATH:+$KEG_PCPATH:}${PKG_CONFIG_PATH:-}" \
+          $MAKE_CMD $BREW_MK_OPT ${KEG_PREFIXES:+add-prefix="$KEG_PREFIXES"} DESTDIR=$PWD/stage/$arch \
             PREFIX=${{ env.prefix }}
           $MAKE_CMD $BREW_MK_OPT docs || true
-          $MAKE_CMD $BREW_MK_OPT DESTDIR=$PWD/stage/$arch \
+          PKG_CONFIG_PATH="${KEG_PCPATH:+$KEG_PCPATH:}${PKG_CONFIG_PATH:-}" \
+          $MAKE_CMD $BREW_MK_OPT ${KEG_PREFIXES:+add-prefix="$KEG_PREFIXES"} DESTDIR=$PWD/stage/$arch \
             PREFIX=${{ env.prefix }} install
         fi
 
@@ -1235,10 +1262,11 @@ runs:
           echo "  cp -a \"$PWD/stage/\"* \"\$pkgdir/\""
           echo "}"
         } > APKBUILD
-        
-        chown builder:builder APKBUILD
+        mkdir -p apkbuild
+        mv APKBUILD apkbuild/APKBUILD
+        chown -R builder:builder apkbuild
         echo "Generated APKBUILD:"
-        cat APKBUILD
+        cat apkbuild/APKBUILD
       shell: sh
 
     - name: Build package (APK)
@@ -1248,12 +1276,12 @@ runs:
         chown -R builder:builder .
         
         su builder -c '
-          cd "$PWD"
+          cd "$PWD/apkbuild"
           echo "Running abuild"
           export PACKAGER_REPOSITORY=@${{ env.REPO_NAME }}
           abuild -r
           
-          find /home/builder/packages -name "*.apk" -exec mv {} ${{ env.iden }}/${{ env.arch }} \;
+          find /home/builder/packages -name "*.apk" -exec mv {} "../${{ env.iden }}/${{ env.arch }}" \;
         '
         # Ensure the artifact is accessible to the upload step
         chmod -R 755 ${{ env.iden }}/
