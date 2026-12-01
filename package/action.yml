@@ -649,7 +649,7 @@ runs:
         export PATH="/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
         if ! command -v chmod >/dev/null 2>&1; then
           mkdir -p /tmp/ci-shims
-          printf '%s\n' '#!/bin/sh' 'mode="$1"; shift' 'for f in "$@"; do [ -e "$f" ] || continue; install -m "$mode" "$f" "$f.__chmod_tmp" && mv -f "$f.__chmod_tmp" "$f"; done' > /tmp/ci-shims/chmod
+          { echo '#!/bin/sh'; echo 'mode="$1"; shift'; echo 'for f in "$@"; do [ -e "$f" ] || continue; install -m "$mode" "$f" "$f.__chmod_tmp" && mv -f "$f.__chmod_tmp" "$f"; done'; } > /tmp/ci-shims/chmod
           install -m 755 /tmp/ci-shims/chmod /tmp/ci-shims/chmod.x && mv -f /tmp/ci-shims/chmod.x /tmp/ci-shims/chmod
           export PATH="/tmp/ci-shims:$PATH"
         fi
