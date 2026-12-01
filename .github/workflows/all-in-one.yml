@@ -201,11 +201,8 @@ jobs:
               { format: "pacman", runner: "ubuntu-latest", image: "ghcr.io/tty-pt/arch-builder:latest" },
               { format: "rpm", runner: "ubuntu-latest", image: "ghcr.io/tty-pt/rocky-builder:latest" },
               { format: "openbsd", runner: "ubuntu-latest" },
-              { format: "brew", arch: "arm64", runner: "macos-15-intel" },
-              { format: "brew", arch: "x86_64", runner: "macos-15-intel" },
               { format: "winget", runner: "windows-latest" },
               { format: "android-lib", runner: "ubuntu-latest" },
-              { format: "ios-lib", runner: "macos-15-intel" },
             ];
             const pubAll = [
               { format: "deb", runner: "ubuntu-latest", image: "ghcr.io/tty-pt/ubuntu-builder:latest" },
@@ -219,6 +216,10 @@ jobs:
               { format: "ios-lib", runner: "ubuntu-latest" },
             ];
             const pkg = pkgAll.filter((x) => want.has(x.format));
+            const macTargets = ["brew", "ios-lib"].filter((f) => want.has(f));
+            if (macTargets.length > 0) {
+              pkg.push({ format: "macos", arch: macTargets.join("+"), runner: "macos-15-intel" });
+            }
             const pub = pubAll.filter((x) => want.has(x.format));
             fs.appendFileSync(
               process.env.GITHUB_OUTPUT,
@@ -251,11 +252,105 @@ jobs:
 
     steps:
       - name: Package for ${{ matrix.format }} (${{ matrix.arch || 'default' }})
+        if: matrix.format != 'macos'
         uses: tty-pt/ci/package@main
         with:
           name: ${{ inputs.name }}
           format: ${{ matrix.format }}
           arch: ${{ matrix.arch || '' }}
+          repo: ${{ matrix.repo }}
+          ext: ${{ matrix.format == 'pacman' && 'pkg.tar.*' || '' }}
+          deps: ${{ inputs.deps }}
+          deps_deb: ${{ inputs.deps_deb || '' }}
+          deps_apk: ${{ inputs.deps_apk || '' }}
+          deps_pacman: ${{ inputs.deps_pacman || '' }}
+          deps_aur: ${{ inputs.deps_aur || '' }}
+          deps_rpm: ${{ inputs.deps_rpm || '' }}
+          deps_brew: ${{ inputs.deps_brew || '' }}
+          deps_openbsd: ${{ inputs.deps_openbsd || '' }}
+          deps_winget: ${{ inputs.deps_winget || '' }}
+          deps_winget_tty: ${{ inputs.deps_winget_tty || '' }}
+          deps_android: ${{ inputs.deps_android || '' }}
+          deps_ios: ${{ inputs.deps_ios || '' }}
+          gpg_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg_pass: ${{ secrets.GPG_PASSPHRASE }}
+          gpg_keyid: ${{ secrets.GPG_KEYID }}
+          abuild_key: ${{ secrets.ABUILD_PRIVATE_KEY || '' }}
+          abuild_pub: ${{ secrets.ABUILD_PUBLIC_KEY || '' }}
+          host: ${{ secrets.HOST || secrets.OPENBSD_HOST || '' }}
+          user: ${{ secrets.USER || secrets.OPENBSD_USER || '' }}
+          ssh_key: ${{ secrets.SSH_KEY || secrets.OPENBSD_SSH_KEY || '' }}
+          node_addon: ${{ inputs.publish_npm && 'true' || 'false' }}
+
+      - name: Package for brew (arm64)
+        if: matrix.format == 'macos' && contains(matrix.arch, 'brew')
+        uses: tty-pt/ci/package@main
+        with:
+          name: ${{ inputs.name }}
+          format: brew
+          arch: arm64
+          repo: ${{ matrix.repo }}
+          ext: ${{ matrix.format == 'pacman' && 'pkg.tar.*' || '' }}
+          deps: ${{ inputs.deps }}
+          deps_deb: ${{ inputs.deps_deb || '' }}
+          deps_apk: ${{ inputs.deps_apk || '' }}
+          deps_pacman: ${{ inputs.deps_pacman || '' }}
+          deps_aur: ${{ inputs.deps_aur || '' }}
+          deps_rpm: ${{ inputs.deps_rpm || '' }}
+          deps_brew: ${{ inputs.deps_brew || '' }}
+          deps_openbsd: ${{ inputs.deps_openbsd || '' }}
+          deps_winget: ${{ inputs.deps_winget || '' }}
+          deps_winget_tty: ${{ inputs.deps_winget_tty || '' }}
+          deps_android: ${{ inputs.deps_android || '' }}
+          deps_ios: ${{ inputs.deps_ios || '' }}
+          gpg_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg_pass: ${{ secrets.GPG_PASSPHRASE }}
+          gpg_keyid: ${{ secrets.GPG_KEYID }}
+          abuild_key: ${{ secrets.ABUILD_PRIVATE_KEY || '' }}
+          abuild_pub: ${{ secrets.ABUILD_PUBLIC_KEY || '' }}
+          host: ${{ secrets.HOST || secrets.OPENBSD_HOST || '' }}
+          user: ${{ secrets.USER || secrets.OPENBSD_USER || '' }}
+          ssh_key: ${{ secrets.SSH_KEY || secrets.OPENBSD_SSH_KEY || '' }}
+          node_addon: ${{ inputs.publish_npm && 'true' || 'false' }}
+
+      - name: Package for ios-lib
+        if: matrix.format == 'macos' && contains(matrix.arch, 'ios-lib')
+        uses: tty-pt/ci/package@main
+        with:
+          name: ${{ inputs.name }}
+          format: ios-lib
+          arch: ''
+          repo: ${{ matrix.repo }}
+          ext: ${{ matrix.format == 'pacman' && 'pkg.tar.*' || '' }}
+          deps: ${{ inputs.deps }}
+          deps_deb: ${{ inputs.deps_deb || '' }}
+          deps_apk: ${{ inputs.deps_apk || '' }}
+          deps_pacman: ${{ inputs.deps_pacman || '' }}
+          deps_aur: ${{ inputs.deps_aur || '' }}
+          deps_rpm: ${{ inputs.deps_rpm || '' }}
+          deps_brew: ${{ inputs.deps_brew || '' }}
+          deps_openbsd: ${{ inputs.deps_openbsd || '' }}
+          deps_winget: ${{ inputs.deps_winget || '' }}
+          deps_winget_tty: ${{ inputs.deps_winget_tty || '' }}
+          deps_android: ${{ inputs.deps_android || '' }}
+          deps_ios: ${{ inputs.deps_ios || '' }}
+          gpg_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg_pass: ${{ secrets.GPG_PASSPHRASE }}
+          gpg_keyid: ${{ secrets.GPG_KEYID }}
+          abuild_key: ${{ secrets.ABUILD_PRIVATE_KEY || '' }}
+          abuild_pub: ${{ secrets.ABUILD_PUBLIC_KEY || '' }}
+          host: ${{ secrets.HOST || secrets.OPENBSD_HOST || '' }}
+          user: ${{ secrets.USER || secrets.OPENBSD_USER || '' }}
+          ssh_key: ${{ secrets.SSH_KEY || secrets.OPENBSD_SSH_KEY || '' }}
+          node_addon: ${{ inputs.publish_npm && 'true' || 'false' }}
+
+      - name: Package for brew (x86_64)
+        if: matrix.format == 'macos' && contains(matrix.arch, 'brew')
+        uses: tty-pt/ci/package@main
+        with:
+          name: ${{ inputs.name }}
+          format: brew
+          arch: x86_64
           repo: ${{ matrix.repo }}
           ext: ${{ matrix.format == 'pacman' && 'pkg.tar.*' || '' }}
           deps: ${{ inputs.deps }}

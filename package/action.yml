@@ -195,6 +195,7 @@ runs:
         [ -n "$arch" ] || arch="$host_arch"
         echo "host_arch=$host_arch" >> $GITHUB_ENV
         echo "arch=$arch" >> $GITHUB_ENV
+        echo "BREW_CROSS_SYSROOT=" >> $GITHUB_ENV
         echo "iden=${{ inputs.name }}-${{ inputs.format }}-$arch" >> $GITHUB_ENV
         echo "ofile=${{ inputs.name }}-$VERSION-${{ inputs.format }}-$arch" >> $GITHUB_ENV
 
@@ -250,8 +251,11 @@ runs:
     - name: Add Repo (BREW)
       if: inputs.format == 'brew'
       run: |
-        brew tap tty-pt/tap https://github.com/tty-pt/tap.git
-        brew trust tty-pt/tap || true
+        export HOMEBREW_NO_AUTO_UPDATE=1
+        if ! brew tap | grep -qx 'tty-pt/tap'; then
+          brew tap tty-pt/tap https://github.com/tty-pt/tap.git
+          brew trust tty-pt/tap || true
+        fi
 
         TAPDIR="$(brew --repository)/Library/Taps/tty-pt/tap/Formula"
         if [ -d "$TAPDIR" ]; then
@@ -351,7 +355,10 @@ runs:
         deps="${{ inputs.deps_brew || inputs.deps }}"
         echo "deps=$deps" >> $GITHUB_ENV
 
-        brew install doxygen make
+        export HOMEBREW_NO_AUTO_UPDATE=1
+        if ! command -v doxygen >/dev/null 2>&1 || ! command -v gmake >/dev/null 2>&1; then
+          brew install doxygen make
+        fi
         if [ "${{ env.arch }}" = "${{ env.host_arch }}" ]; then
           if [ -n "$deps" ]; then
             for dep in $(echo "$deps" | tr ',' ' '); do
@@ -846,6 +853,7 @@ runs:
         DEPS_RAW: ${{ inputs.deps_ios || inputs.deps || inputs.deps_brew || '' }}
         ACTION_PATH: ${{ github.action_path }}
       run: |
+        export HOMEBREW_NO_AUTO_UPDATE=1
         if ! command -v gmake >/dev/null 2>&1; then
           brew install make
         fi
