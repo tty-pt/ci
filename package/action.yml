@@ -257,7 +257,8 @@ runs:
           brew trust tty-pt/tap || true
         fi
 
-        TAPDIR="$(brew --repository)/Library/Taps/tty-pt/tap/Formula"
+        TAPDIR="$(brew --repository)/Library/Taps/tty-pt/homebrew-tap/Formula"
+        [ -d "$TAPDIR" ] || TAPDIR="$(brew --repository)/Library/Taps/tty-pt/tap/Formula"
         if [ -d "$TAPDIR" ]; then
           echo "🔧 Normalizing formula class names in $TAPDIR"
           for f in "$TAPDIR"/*.rb; do
@@ -372,7 +373,8 @@ runs:
           mkdir -p "$SYSROOT/include" "$SYSROOT/lib/pkgconfig" "$SYSROOT/share"
           echo "BREW_CROSS_SYSROOT=$SYSROOT" >> $GITHUB_ENV
 
-          TAPDIR="$(brew --repository)/Library/Taps/tty-pt/tap/Formula"
+          TAPDIR="$(brew --repository)/Library/Taps/tty-pt/homebrew-tap/Formula"
+          [ -d "$TAPDIR" ] || TAPDIR="$(brew --repository)/Library/Taps/tty-pt/tap/Formula"
           seen=" "
           install_cross_dep() {
             d="$1"
