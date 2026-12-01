@@ -157,13 +157,13 @@ runs:
               cat publish.lock/pid 2>/dev/null >&2 || echo '(no pid file)' >&2
               exit 1
             fi
-            # Break locks older than 30 min: a previous run died mid-publish
-            # (cancelled run, lost runner, hung SSH) and never reached
-            # Release lock, which would otherwise wedge every later publish
-            # behind it with no visibility. find -mmin is portable (GNU/BSD).
-            if [ -d publish.lock ] && [ -n \"\$(find publish.lock -mmin +30 2>/dev/null)\" ]; then
+            # Break locks older than 8 min (shorter than the 10 min wait timeout):
+            # a previous run died mid-publish or dropped SSH on Release lock,
+            # which would otherwise wedge every later publish behind it.
+            # find -mmin is portable (GNU/BSD).
+            if [ -d publish.lock ] && [ -n \"\$(find publish.lock -mmin +8 2>/dev/null)\" ]; then
               holder=\$(cat publish.lock/pid 2>/dev/null || echo unknown)
-              echo \"⚠️ Breaking stale lock (older than 30 min, holder \$holder)\" >&2
+              echo \"⚠️ Breaking stale lock (older than 8 min, holder \$holder)\" >&2
               rm -rf publish.lock
               continue
             fi
@@ -844,14 +844,28 @@ runs:
         fi
         TOKEN="$(cat "$RUNNER_TEMP/ci-publish-lock.token")"
         echo "🔓 Releasing remote lock..."
-        ssh -F $HOME/.ssh/config ${{ inputs.host }} "
-          cd /var/www/htdocs/${{ env.REPO }} || exit 0
-          cur=\$(cat publish.lock/token 2>/dev/null || echo none)
-          if [ \"\$cur\" = '$TOKEN' ]; then
-            rm -rf publish.lock
-            echo 'released (owner \$cur)' >&2
-          else
-            echo \"not releasing: held by '\$cur', not by us\" >&2
+        attempt=0
+        released=0
+        while [ "$attempt" -lt 5 ]; do
+          attempt=$((attempt + 1))
+          if ssh -F $HOME/.ssh/config ${{ inputs.host }} "
+            cd /var/www/htdocs/${{ env.REPO }} || exit 0
+            cur=\$(cat publish.lock/token 2>/dev/null || echo none)
+            if [ \"\$cur\" = '$TOKEN' ]; then
+              rm -rf publish.lock
+              echo \"released (owner \$cur)\" >&2
+            else
+              echo \"not releasing: held by '\$cur', not by us\" >&2
+            fi
+          "; then
+            released=1
+            break
           fi
-        " || true
-        echo '✅ Remote lock released.'
+          echo "⚠️ Release lock SSH attempt $attempt/5 failed; retrying..." >&2
+          sleep 2
+        done
+        if [ "$released" -eq 1 ]; then
+          echo '✅ Remote lock released.'
+        else
+          echo '⚠️ Failed to release remote lock after 5 attempts.' >&2
+        fi
