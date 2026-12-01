@@ -428,6 +428,7 @@ runs:
               install_cross_dep "$dep"
             done
           fi
+          chmod -R u+w "$SYSROOT/lib/pkgconfig" 2>/dev/null || true
           python3 -c 'import glob, re, sys; r=sys.argv[1]; [open(pc,"w").write(re.sub(r"@@HOMEBREW_CELLAR@@/[^/\s]+/[^/\s]+", r, open(pc, errors="replace").read()).replace("@@HOMEBREW_PREFIX@@", r)) for pc in glob.glob(r+"/lib/pkgconfig/*.pc")]' "$SYSROOT"
         fi
       shell: sh
