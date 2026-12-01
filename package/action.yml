@@ -119,6 +119,11 @@ runs:
         submodules: true
         fetch-depth: 0
 
+    - name: Clean submodules for sequential macOS builds
+      if: runner.os == 'macOS'
+      shell: bash
+      run: git submodule foreach --recursive 'git clean -ffdx' || true
+
     - name: Configure SSH for Host
       if: inputs.format == 'openbsd'
       shell: sh
