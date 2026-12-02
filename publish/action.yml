@@ -560,9 +560,9 @@ runs:
               [ -f "$f" ] && printf "<a href=\"./%s\">%s</a>\n" "$f" "$f"
             done
             echo "</pre><hr></body></html>"
-          } >index.html.tmp
-          chmod 644 index.html.tmp
-          mv -f index.html.tmp index.html
+          } >index.html.tmp.$$
+          chmod 644 index.html.tmp.$$
+          mv -f index.html.tmp.$$ index.html
         EOF_IDX
 
     - name: Publish winget repo
@@ -669,8 +669,8 @@ runs:
             fi
           done
           echo "</pre><hr></body></html>"
-        } > "$scoop_root/index.html.tmp"
-        mv -f "$scoop_root/index.html.tmp" "$scoop_root/index.html"
+        } > "$scoop_root/index.html.tmp.$$"
+        mv -f "$scoop_root/index.html.tmp.$$" "$scoop_root/index.html"
         chmod 644 "$scoop_root/index.html"
         echo "scoop manifests updated: $scoop_root"
         ENDSSH
@@ -730,8 +730,8 @@ runs:
                 [ -e "$f" ] && printf '<a href="./%s">%s</a>\n' "$f" "$f"
               done
               echo "</pre><hr></body></html>"
-            } > index.html.tmp
-            mv -f index.html.tmp index.html
+            } > index.html.tmp.$$
+            mv -f index.html.tmp.$$ index.html
             chmod 644 index.html
         EOF_ANDROID
           echo "✅ Published $base to $remote_root/$abi/"
@@ -796,8 +796,8 @@ runs:
                 [ -e "$f" ] && printf '<a href="./%s">%s</a>\n' "$f" "$f"
               done
               echo "</pre><hr></body></html>"
-            } > index.html.tmp
-            mv -f index.html.tmp index.html
+            } > index.html.tmp.$$
+            mv -f index.html.tmp.$$ index.html
             chmod 644 index.html
         EOF_IOS
           echo "✅ Published $base to $remote_root/$slice/"
@@ -899,8 +899,8 @@ runs:
                 [ -e "$f" ] && printf '<a href="./%s">%s</a>\n' "$f" "$f"
               done
               echo "</pre><hr></body></html>"
-            } > index.html.tmp
-            mv -f index.html.tmp index.html
+            } > index.html.tmp.$$
+            mv -f index.html.tmp.$$ index.html
             chmod 644 index.html
         EOF_IOS_XCF
           echo "✅ Published $base to $remote_root/xcframework/"

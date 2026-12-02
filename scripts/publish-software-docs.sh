@@ -687,6 +687,20 @@ EOF
 	chmod 600 "$SSH_CFG"
 	umask 022
 
+	# Check if remote var/software root is provisioned and writable by CI user
+	if ! run_ssh --stdin ssh -F "$SSH_CFG" "$REMOTE_HOST" sh -s -- "$REMOTE_ROOT" <<'EOF_PROBE'
+		root="$1"
+		mkdir -p "$root" 2>/dev/null && [ -w "$root" ]
+EOF_PROBE
+	then
+		if [ "${SOFTWARE_DOCS_REQUIRED:-0}" = "1" ]; then
+			echo "Error: remote software docs root $REMOTE_ROOT is not writable on $REMOTE_HOST" >&2
+			exit 1
+		fi
+		echo "::warning::Remote software docs root $REMOTE_ROOT is not writable on $REMOTE_HOST; skipping remote docs publish (provision directory or set SOFTWARE_DOCS_REQUIRED=1)." >&2
+		exit 0
+	fi
+
 	# Acquire atomic publish.lock on remote var/software root
 	run_ssh --stdin ssh -F "$SSH_CFG" "$REMOTE_HOST" sh -s -- "$REMOTE_ROOT" "$LOCK_TOKEN" <<'EOF_LOCK'
 		set -eu
