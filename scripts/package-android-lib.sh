@@ -86,7 +86,13 @@ for raw in $(printf '%s' "$DEPS_RAW" | tr ',' ' '); do
 		openssl|libssl-dev|openssl-dev|openssl-devel)
 			third_party_deps="$(add_unique "$third_party_deps" openssl)"
 			;;
-		zlib|zlib1g-dev|zlib-dev|zlib-devel|libbsd-dev|bsd|poppler|poppler-utils|doxygen|cmake|pkg-config|make|gcc|clang|git)
+		libpng|libpng-dev|png|libpng-devel)
+			third_party_deps="$(add_unique "$third_party_deps" libpng)"
+			;;
+		freetype|freetype2|libfreetype-dev|freetype-dev|freetype-devel)
+			third_party_deps="$(add_unique "$third_party_deps" freetype)"
+			;;
+		zlib|zlib1g-dev|zlib-dev|zlib-devel|libbsd-dev|bsd|poppler|poppler-utils|doxygen|cmake|pkg-config|make|gcc|g++|gcc-c++|clang|git|wget|xz|libgomp1|libgomp|openmp-dev|libomp|linux-headers|libx11-dev|libX11-devel|libx11|libglfw3-dev|glfw-dev|glfw|glfw-devel|libglew-dev|glew-dev|glew|glew-devel|libcurl4-openssl-dev|curl-dev|libcurl-devel|curl|libvulkan-dev|vulkan-headers|vulkan-loader|vulkan-loader-dev|vulkan-icd-loader|vulkan-tools|glslang|glslang-tools|shaderc)
 			# Built into Android NDK sysroot (zlib/bionic) or host-only build tools.
 			;;
 		*)
@@ -127,11 +133,13 @@ for abi in $ANDROID_ABIS; do
 		arm64-v8a)
 			CROSS_ARCH="arm64"
 			CC="$TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang"
+			CXX="$TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang++"
 			DEPS_TARGET="android-arm64-v8a"
 			;;
 		x86_64)
 			CROSS_ARCH="x86_64"
 			CC="$TOOLCHAIN/bin/x86_64-linux-android${ANDROID_API}-clang"
+			CXX="$TOOLCHAIN/bin/x86_64-linux-android${ANDROID_API}-clang++"
 			DEPS_TARGET="android-x86_64"
 			;;
 		*)
@@ -216,7 +224,11 @@ for abi in $ANDROID_ABIS; do
 	make "$@" \
 		cross=Android \
 		CROSS_ARCH="$CROSS_ARCH" \
+		ANDROID_ABI="$abi" \
+		ANDROID_API="$ANDROID_API" \
+		ANDROID_NDK_HOME="$NDK" \
 		CC="$CC" \
+		CXX="$CXX" \
 		AR="$AR" \
 		RANLIB="$RANLIB" \
 		PREFIX="$STAGE" \

@@ -64,7 +64,13 @@ for raw in $(printf '%s' "$DEPS_RAW" | tr ',' ' '); do
 		openssl|openssl@3|libssl-dev|openssl-dev|openssl-devel)
 			third_party_deps="$(add_unique "$third_party_deps" openssl)"
 			;;
-		zlib|zlib1g-dev|zlib-dev|zlib-devel|libbsd-dev|bsd|poppler|poppler-utils|doxygen|cmake|pkg-config|make|gcc|clang|git)
+		libpng|libpng-dev|png|libpng-devel)
+			third_party_deps="$(add_unique "$third_party_deps" libpng)"
+			;;
+		freetype|freetype2|libfreetype-dev|freetype-dev|freetype-devel)
+			third_party_deps="$(add_unique "$third_party_deps" freetype)"
+			;;
+		zlib|zlib1g-dev|zlib-dev|zlib-devel|libbsd-dev|bsd|poppler|poppler-utils|doxygen|cmake|pkg-config|make|gcc|g++|gcc-c++|clang|git|wget|xz|libgomp1|libgomp|openmp-dev|libomp|linux-headers|libx11-dev|libX11-devel|libx11|libglfw3-dev|glfw-dev|glfw|glfw-devel|libglew-dev|glew-dev|glew|glew-devel|libcurl4-openssl-dev|curl-dev|libcurl-devel|curl|libvulkan-dev|vulkan-headers|vulkan-loader|vulkan-loader-dev|vulkan-icd-loader|vulkan-tools|glslang|glslang-tools|shaderc)
 			# Built into Apple iOS SDK (libz/libSystem) or host-only build tools.
 			;;
 		*)
@@ -129,6 +135,7 @@ for slice in $IOS_SLICES; do
 
 	SDK="$(xcrun --sdk "$SDK_NAME" --show-sdk-path)"
 	CC="$(xcrun --sdk "$SDK_NAME" -f clang)"
+	CXX="$(xcrun --sdk "$SDK_NAME" -f clang++)"
 	AR="$(xcrun --sdk "$SDK_NAME" -f ar)"
 	RANLIB="$(xcrun --sdk "$SDK_NAME" -f ranlib)"
 
@@ -200,7 +207,12 @@ for slice in $IOS_SLICES; do
 	"$MAKE_CMD" "$@" \
 		cross=iOS \
 		CROSS_ARCH="$CROSS_ARCH" \
+		IOS_SDK="$SDK" \
+		IOS_SDK_NAME="$SDK_NAME" \
+		IOS_MIN_VER="$IOS_MIN_VER" \
+		IOS_SLICE="$slice" \
 		CC="$CC" \
+		CXX="$CXX" \
 		AR="$AR" \
 		RANLIB="$RANLIB" \
 		PREFIX="$STAGE" \

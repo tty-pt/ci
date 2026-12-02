@@ -35,6 +35,14 @@ OPENSSL_VER="3.4.1"
 OPENSSL_URL="https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VER}/openssl-${OPENSSL_VER}.tar.gz"
 OPENSSL_SHA256="002a2d6b30b58bf4bea46c43bdd96365aaf8daa6c428782aa4feee06da197df3"
 
+LIBPNG_VER="1.6.47"
+LIBPNG_URL="https://github.com/pnggroup/libpng/archive/refs/tags/v${LIBPNG_VER}.tar.gz"
+LIBPNG_SHA256="631a4c58ea6c10c81f160c4b21fa8495b715d251698ebc2552077e8450f30454"
+
+FREETYPE_VER="2.13.3"
+FREETYPE_URL="https://download.savannah.gnu.org/releases/freetype/freetype-${FREETYPE_VER}.tar.gz"
+FREETYPE_SHA256="5c3a8e78f7b24c20b25b54ee575d6daa40007a5f4eea2845861c3409b3021747"
+
 mkdir -p "$SYSROOT/include" "$SYSROOT/lib" "$SRC_CACHE" "$WORK_DIR"
 
 fetch_verified() {
@@ -180,6 +188,53 @@ if want_dep openssl && { [ ! -f "$SYSROOT/lib/libssl.a" ] || [ ! -f "$SYSROOT/li
 		make -j"$JOBS" build_libs
 		make install_dev
 	)
+fi
+
+# 4. libpng (static libpng.a + <png.h>, uses NDK/iOS SDK zlib)
+if want_dep libpng && [ ! -f "$SYSROOT/lib/libpng.a" ] && [ ! -f "$SYSROOT/lib/libpng16.a" ]; then
+	tarball="$SRC_CACHE/libpng-${LIBPNG_VER}.tar.gz"
+	fetch_verified "$LIBPNG_URL" "$tarball" "$LIBPNG_SHA256"
+	rm -rf "$WORK_DIR/libpng-${LIBPNG_VER}" "$WORK_DIR/libpng-build"
+	tar -xzf "$tarball" -C "$WORK_DIR"
+	echo "==> [deps] Building libpng ${LIBPNG_VER} for $TARGET..."
+	cmake -S "$WORK_DIR/libpng-${LIBPNG_VER}" -B "$WORK_DIR/libpng-build" \
+		$CMAKE_EXTRA \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX="$SYSROOT" \
+		-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+		-DPNG_SHARED=OFF \
+		-DPNG_STATIC=ON \
+		-DPNG_TESTS=OFF \
+		-DPNG_TOOLS=OFF \
+		-DPNG_FRAMEWORK=OFF \
+		-DPNG_HARDWARE_OPTIMIZATIONS=OFF
+	cmake --build "$WORK_DIR/libpng-build" -j"$JOBS"
+	cmake --install "$WORK_DIR/libpng-build"
+	if [ -f "$SYSROOT/lib/libpng16.a" ] && [ ! -f "$SYSROOT/lib/libpng.a" ]; then
+		ln -sf libpng16.a "$SYSROOT/lib/libpng.a"
+	fi
+fi
+
+# 5. FreeType 2 (static libfreetype.a + <freetype2/ft2build.h>, uses NDK/iOS SDK zlib)
+if want_dep freetype && [ ! -f "$SYSROOT/lib/libfreetype.a" ]; then
+	tarball="$SRC_CACHE/freetype-${FREETYPE_VER}.tar.gz"
+	fetch_verified "$FREETYPE_URL" "$tarball" "$FREETYPE_SHA256"
+	rm -rf "$WORK_DIR/freetype-${FREETYPE_VER}" "$WORK_DIR/freetype-build"
+	tar -xzf "$tarball" -C "$WORK_DIR"
+	echo "==> [deps] Building freetype ${FREETYPE_VER} for $TARGET..."
+	cmake -S "$WORK_DIR/freetype-${FREETYPE_VER}" -B "$WORK_DIR/freetype-build" \
+		$CMAKE_EXTRA \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX="$SYSROOT" \
+		-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+		-DBUILD_SHARED_LIBS=OFF \
+		-DFT_DISABLE_ZLIB=OFF \
+		-DFT_DISABLE_BZIP2=ON \
+		-DFT_DISABLE_PNG=ON \
+		-DFT_DISABLE_HARFBUZZ=ON \
+		-DFT_DISABLE_BROTLI=ON
+	cmake --build "$WORK_DIR/freetype-build" -j"$JOBS"
+	cmake --install "$WORK_DIR/freetype-build"
 fi
 
 rm -rf "$WORK_DIR"
