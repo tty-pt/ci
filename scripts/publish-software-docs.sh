@@ -24,6 +24,12 @@ Metadata options (override .ttypt-docs and auto-detection):
   --category <cat>        Category label (default: .ttypt-docs category or "Library")
   --owner <user>          Maintainer handle (default: tty-pt)
   --repo-url <url|none>   Public repository URL ("none" omits link for proprietary libs)
+  --private               Mark entry as private (0750/0640, requires auth/ACL/group/Bark lease)
+  --public                Explicitly mark entry as public
+  --group <name>          Allow access to members of group <name> (writes <id>/group)
+  --users <u1,u2,...>     Seed per-user allowlist (writes <id>/users; preserved unless --overwrite-acl)
+  --bark-app <slug>       Allow access to active Bark lease holders for <slug> (writes <id>/bark_app)
+  --overwrite-acl         Replace existing destination ACL files (users/private/group/bark_app)
 
 Source options (all optional; only doc artifacts are copied):
   --src <repo-dir>        Source repo root (reads .ttypt-docs; auto-detects README/docs/man)
@@ -58,6 +64,11 @@ CLI_CATEGORY=""
 CLI_OWNER=""
 CLI_REPO_URL=""
 CLI_REPO_URL_SET=0
+CLI_PRIVATE=""
+CLI_GROUP=""
+CLI_USERS=""
+CLI_BARK_APP=""
+OVERWRITE_ACL=0
 SRC_DIR=""
 CLI_README=""
 CLI_DOCS_DIR=""
@@ -75,30 +86,36 @@ NO_RELOAD=0
 
 while [ $# -gt 0 ]; do
 	case "$1" in
-		--id)           CLI_ID="$2"; shift 2 ;;
-		--title)        CLI_TITLE="$2"; shift 2 ;;
-		--summary)      CLI_SUMMARY="$2"; shift 2 ;;
-		--version)      CLI_VERSION="$2"; shift 2 ;;
-		--license)      CLI_LICENSE="$2"; shift 2 ;;
-		--category)     CLI_CATEGORY="$2"; shift 2 ;;
-		--owner)        CLI_OWNER="$2"; shift 2 ;;
-		--repo-url)     CLI_REPO_URL="$2"; CLI_REPO_URL_SET=1; shift 2 ;;
-		--src)          SRC_DIR="$2"; shift 2 ;;
-		--readme)       CLI_README="$2"; shift 2 ;;
-		--docs-dir)     CLI_DOCS_DIR="$2"; shift 2 ;;
-		--man-dir)      CLI_MAN_DIR="$2"; shift 2 ;;
-		--run-doxygen)  CLI_DOXYGEN="1"; shift 1 ;;
-		--no-doxygen)   CLI_DOXYGEN="0"; shift 1 ;;
-		--force)        FORCE_PUBLISH=1; shift 1 ;;
-		--dest)         DEST="$2"; shift 2 ;;
-		--host)         REMOTE_HOST="$2"; shift 2 ;;
-		--user)         REMOTE_USER="$2"; shift 2 ;;
-		--remote-root)  REMOTE_ROOT="$2"; shift 2 ;;
-		--reload-url)   RELOAD_URL="$2"; shift 2 ;;
-		--reload-token) RELOAD_TOKEN="$2"; shift 2 ;;
-		--no-reload)    NO_RELOAD=1; shift 1 ;;
-		-h|--help)      usage; exit 0 ;;
-		*)              echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+		--id)            CLI_ID="$2"; shift 2 ;;
+		--title)         CLI_TITLE="$2"; shift 2 ;;
+		--summary)       CLI_SUMMARY="$2"; shift 2 ;;
+		--version)       CLI_VERSION="$2"; shift 2 ;;
+		--license)       CLI_LICENSE="$2"; shift 2 ;;
+		--category)      CLI_CATEGORY="$2"; shift 2 ;;
+		--owner)         CLI_OWNER="$2"; shift 2 ;;
+		--repo-url)      CLI_REPO_URL="$2"; CLI_REPO_URL_SET=1; shift 2 ;;
+		--private)       CLI_PRIVATE="1"; shift 1 ;;
+		--public)        CLI_PRIVATE="0"; shift 1 ;;
+		--group)         CLI_GROUP="$2"; shift 2 ;;
+		--users)         CLI_USERS="$2"; shift 2 ;;
+		--bark-app)      CLI_BARK_APP="$2"; shift 2 ;;
+		--overwrite-acl) OVERWRITE_ACL=1; shift 1 ;;
+		--src)           SRC_DIR="$2"; shift 2 ;;
+		--readme)        CLI_README="$2"; shift 2 ;;
+		--docs-dir)      CLI_DOCS_DIR="$2"; shift 2 ;;
+		--man-dir)       CLI_MAN_DIR="$2"; shift 2 ;;
+		--run-doxygen)   CLI_DOXYGEN="1"; shift 1 ;;
+		--no-doxygen)    CLI_DOXYGEN="0"; shift 1 ;;
+		--force)         FORCE_PUBLISH=1; shift 1 ;;
+		--dest)          DEST="$2"; shift 2 ;;
+		--host)          REMOTE_HOST="$2"; shift 2 ;;
+		--user)          REMOTE_USER="$2"; shift 2 ;;
+		--remote-root)   REMOTE_ROOT="$2"; shift 2 ;;
+		--reload-url)    RELOAD_URL="$2"; shift 2 ;;
+		--reload-token)  RELOAD_TOKEN="$2"; shift 2 ;;
+		--no-reload)     NO_RELOAD=1; shift 1 ;;
+		-h|--help)       usage; exit 0 ;;
+		*)               echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
 	esac
 done
 
@@ -112,6 +129,10 @@ DOC_CATEGORY=""
 DOC_OWNER=""
 DOC_REPO_URL=""
 DOC_REPO_URL_SET=0
+DOC_PRIVATE=""
+DOC_GROUP=""
+DOC_USERS=""
+DOC_BARK_APP=""
 DOC_README=""
 DOC_DOCS_DIR=""
 DOC_MAN_DIR=""
@@ -168,6 +189,10 @@ load_manifest() {
 			category) DOC_CATEGORY="$val" ;;
 			owner)    DOC_OWNER="$val" ;;
 			repo_url) DOC_REPO_URL="$val"; DOC_REPO_URL_SET=1 ;;
+			private)  DOC_PRIVATE="$val" ;;
+			group)    DOC_GROUP="$val" ;;
+			users)    DOC_USERS="$val" ;;
+			bark_app) DOC_BARK_APP="$val" ;;
 			readme)   DOC_README="$val" ;;
 			docs_dir) DOC_DOCS_DIR="$val" ;;
 			man_dir)  DOC_MAN_DIR="$val" ;;
@@ -253,6 +278,9 @@ detect_license() {
 			return
 		elif [ "$has_apache" -eq 1 ]; then
 			printf 'Apache-2.0'
+			return
+		elif grep -qi 'Proprietary' "$src/LICENSE"; then
+			printf 'Proprietary'
 			return
 		fi
 	fi
@@ -366,6 +394,16 @@ fi
 CATEGORY="${CLI_CATEGORY:-${DOC_CATEGORY:-Library}}"
 OWNER="${CLI_OWNER:-${DOC_OWNER:-tty-pt}}"
 
+PRIVATE_RAW="${CLI_PRIVATE:-$DOC_PRIVATE}"
+PRIVATE=""
+case "$PRIVATE_RAW" in
+	1|true|TRUE|yes|YES) PRIVATE="1" ;;
+	0|false|FALSE|no|NO) PRIVATE="0" ;;
+esac
+GROUP="${CLI_GROUP:-$DOC_GROUP}"
+USERS="${CLI_USERS:-$DOC_USERS}"
+BARK_APP="${CLI_BARK_APP:-$DOC_BARK_APP}"
+
 if [ "$CLI_REPO_URL_SET" -eq 1 ]; then
 	REPO_URL="$CLI_REPO_URL"
 elif [ "$DOC_REPO_URL_SET" -eq 1 ]; then
@@ -474,6 +512,20 @@ printf '%s' "$VERSION" > "$ITEM/version"
 printf '%s' "$LICENSE" > "$ITEM/license"
 printf '%s' "$CATEGORY" > "$ITEM/category"
 printf '%s' "$OWNER" > "$ITEM/owner"
+
+if [ "$PRIVATE" = "1" ]; then
+	: > "$ITEM/private"
+fi
+if [ -n "$GROUP" ]; then
+	printf '%s\n' "$GROUP" > "$ITEM/group"
+fi
+if [ -n "$BARK_APP" ]; then
+	printf '%s\n' "$BARK_APP" > "$ITEM/bark_app"
+fi
+if [ -n "$USERS" ]; then
+	printf '%s\n' "$USERS" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' > "$ITEM/users" || true
+	[ -s "$ITEM/users" ] || rm -f "$ITEM/users"
+fi
 
 if [ -n "$README_PATH" ] && [ -f "$README_PATH" ]; then
 	cp "$README_PATH" "$ITEM/README.md"
@@ -729,16 +781,18 @@ EOF_PROBE
 EOF_LOCK
 	LOCK_ACQUIRED=1
 
-	# Stream tarball to remote staging dir and atomically swap, preserving comments.txt
+	# Stream tarball to remote staging dir and atomically swap, preserving comments.txt & ACLs
 	TARBALL="$STAGE/$ID.tar"
 	tar -cf "$TARBALL" -C "$STAGE" "$ID"
 	run_ssh scp -F "$SSH_CFG" "$TARBALL" "${REMOTE_HOST}:${REMOTE_ROOT}/.upload-${ID}-${LOCK_TOKEN}.tar"
 
-	run_ssh --stdin ssh -F "$SSH_CFG" "$REMOTE_HOST" sh -s -- "$REMOTE_ROOT" "$ID" "$LOCK_TOKEN" <<'EOF_SWAP'
+	run_ssh --stdin ssh -F "$SSH_CFG" "$REMOTE_HOST" sh -s -- "$REMOTE_ROOT" "$ID" "$LOCK_TOKEN" "$OVERWRITE_ACL" "${PRIVATE:-unset}" <<'EOF_SWAP'
 		set -eu
 		root="$1"
 		id="$2"
 		tok="$3"
+		overwrite_acl="$4"
+		priv_mode="$5"
 		tarfile="$root/.upload-${id}-${tok}.tar"
 		stage="$root/.stage-${id}-${tok}"
 		old="$root/.old-${id}-${tok}"
@@ -751,7 +805,24 @@ EOF_LOCK
 		else
 			: > "$stage/$id/comments.txt"
 		fi
-		chmod -R a+rX "$stage/$id"
+		if [ "$overwrite_acl" -eq 0 ] && [ -d "$root/$id" ]; then
+			if [ -f "$root/$id/users" ]; then
+				cp -p "$root/$id/users" "$stage/$id/users"
+			fi
+			if [ "$priv_mode" != "0" ] && [ ! -f "$stage/$id/private" ] && [ -f "$root/$id/private" ]; then
+				cp -p "$root/$id/private" "$stage/$id/private"
+			fi
+			for acl_f in group bark_app; do
+				if [ ! -f "$stage/$id/$acl_f" ] && [ -f "$root/$id/$acl_f" ]; then
+					cp -p "$root/$id/$acl_f" "$stage/$id/$acl_f"
+				fi
+			done
+		fi
+		if [ -f "$stage/$id/private" ]; then
+			chmod -R u+rwX,g=rX,o= "$stage/$id"
+		else
+			chmod -R a+rX "$stage/$id"
+		fi
 		if [ -d "$root/$id" ]; then
 			mv "$root/$id" "$old"
 		fi
@@ -782,10 +853,28 @@ else
 	else
 		: > "$ITEM/comments.txt"
 	fi
+	if [ "$OVERWRITE_ACL" -eq 0 ] && [ -d "$DEST/$ID" ]; then
+		if [ -f "$DEST/$ID/users" ]; then
+			cp -p "$DEST/$ID/users" "$ITEM/users"
+		fi
+		if [ "$PRIVATE" != "0" ] && [ ! -f "$ITEM/private" ] && [ -f "$DEST/$ID/private" ]; then
+			cp -p "$DEST/$ID/private" "$ITEM/private"
+		fi
+		for acl_f in group bark_app; do
+			if [ ! -f "$ITEM/$acl_f" ] && [ -f "$DEST/$ID/$acl_f" ]; then
+				cp -p "$DEST/$ID/$acl_f" "$ITEM/$acl_f"
+			fi
+		done
+	fi
 	LOCAL_STAGE="$DEST/.stage-${ID}-$$"
 	LOCAL_OLD="$DEST/.old-${ID}-$$"
 	rm -rf "$LOCAL_STAGE" "$LOCAL_OLD"
 	cp -R "$ITEM" "$LOCAL_STAGE"
+	if [ -f "$LOCAL_STAGE/private" ]; then
+		chmod -R u+rwX,g=rX,o= "$LOCAL_STAGE"
+	else
+		chmod -R a+rX "$LOCAL_STAGE"
+	fi
 	if [ -d "$DEST/$ID" ]; then
 		mv "$DEST/$ID" "$LOCAL_OLD"
 	fi

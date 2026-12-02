@@ -105,4 +105,45 @@ grep -q "Public commercial overview" "$DEST/proplib/README.md" || fail "wrong RE
 [ ! -f "$DEST/proplib/docs/SECRET.md" ] || fail "root SECRET.md leaked when explicit docs_dir set"
 pass "proprietary manifest isolation"
 
+# 5. Gated docs (private, group, users, bark_app, 0750/0640 mode, ACL preservation)
+SRC4="$TMP/gatedlib"
+mkdir -p "$SRC4/docs"
+cat > "$SRC4/.ttypt-docs" <<'EOF'
+id=gatedlib
+title=GatedLib
+category=SDK
+owner=quirinpa
+license=Proprietary
+repo_url=none
+private=1
+group=gated
+users=alice, bob
+bark_app=gated-app
+doxygen=0
+EOF
+printf 'Proprietary — All Rights Reserved.\n' > "$SRC4/LICENSE"
+printf '# GatedLib\n\n> Restricted library docs.\n' > "$SRC4/README.md"
+printf '# Guide\n\nPrivate guide.\n' > "$SRC4/docs/guide.md"
+
+sh "$PUBLISH" --src "$SRC4" --dest "$DEST" --no-reload >/dev/null
+[ -f "$DEST/gatedlib/private" ] || fail "missing private marker"
+assert_eq "$(cat "$DEST/gatedlib/group")" "gated" "group file written"
+assert_eq "$(cat "$DEST/gatedlib/bark_app")" "gated-app" "bark_app file written"
+assert_eq "$(tr '\n' ',' < "$DEST/gatedlib/users")" "alice,bob," "users seeded from manifest"
+dir_perm="$(stat -c '%a' "$DEST/gatedlib")"
+file_perm="$(stat -c '%a' "$DEST/gatedlib/README.md")"
+assert_eq "$dir_perm" "750" "private dir mode must be 750"
+assert_eq "$file_perm" "640" "private file mode must be 640"
+
+# Operator edits server-side users file; republish preserves it
+printf 'alice\ncharlie\n' > "$DEST/gatedlib/users"
+sh "$PUBLISH" --src "$SRC4" --dest "$DEST" --no-reload >/dev/null
+assert_eq "$(tr '\n' ',' < "$DEST/gatedlib/users")" "alice,charlie," "operator-managed users preserved on republish"
+assert_eq "$(stat -c '%a' "$DEST/gatedlib/users")" "640" "preserved users file keeps 640 mode"
+
+# --overwrite-acl resets users from manifest/CLI
+sh "$PUBLISH" --src "$SRC4" --dest "$DEST" --users "dave" --overwrite-acl --no-reload >/dev/null
+assert_eq "$(tr '\n' ',' < "$DEST/gatedlib/users")" "dave," "--overwrite-acl replaces users"
+pass "gated docs ACL files, 0750/0640 permissions, and server-side ACL preservation"
+
 echo "=== All publish-software-docs tests PASS ==="
