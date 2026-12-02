@@ -118,6 +118,11 @@ on:
         required: false
         default: true
         type: boolean
+      publish_docs:
+        description: "Publish software docs to tty.pt/software on tag releases"
+        required: false
+        default: true
+        type: boolean
       repo_name:
         description: "Repository name for pacman and RPM"
         required: false
@@ -171,6 +176,8 @@ on:
       APPLE_PROVISION_PROFILE_B64:
         required: false
       APPLE_TEAM_ID:
+        required: false
+      SOFTWARE_RELOAD_TOKEN:
         required: false
 
 jobs:
@@ -577,4 +584,14 @@ jobs:
       name: ${{ inputs.name }}
       platforms: ${{ inputs.publish_to }}
       publish: ${{ inputs.run_publish }}
+    secrets: inherit
+
+  # Software documentation publishing (README, docs/*.md, Doxygen/hand-written man pages)
+  # to tty.pt/software/<id> on tagged releases, driven by optional .ttypt-docs in each repo.
+  docs:
+    if: inputs.run_publish && inputs.publish_docs && startsWith(github.ref, 'refs/tags/')
+    needs: test
+    uses: tty-pt/ci/.github/workflows/docs.yml@main
+    with:
+      name: ${{ inputs.name }}
     secrets: inherit

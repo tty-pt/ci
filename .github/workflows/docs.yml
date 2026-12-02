@@ -1,0 +1,84 @@
+name: docs
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: "Fallback software entry ID (overridden by .ttypt-docs id if set)"
+        required: false
+        default: ""
+        type: string
+      src:
+        description: "Source directory inside the repository"
+        required: false
+        default: "."
+        type: string
+      remote_root:
+        description: "Remote var/software directory on host"
+        required: false
+        default: "/var/www/var/software"
+        type: string
+      reload_url:
+        description: "Optional explicit live reload endpoint URL"
+        required: false
+        default: ""
+        type: string
+    secrets:
+      HOST:
+        required: false
+      USER:
+        required: false
+      SSH_KEY:
+        required: false
+      OPENBSD_HOST:
+        required: false
+      OPENBSD_USER:
+        required: false
+      OPENBSD_SSH_KEY:
+        required: false
+      SOFTWARE_RELOAD_TOKEN:
+        required: false
+
+jobs:
+  publish-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout tty-pt/ci
+        uses: actions/checkout@v4
+        with:
+          repository: tty-pt/ci
+          ref: main
+          path: .ci
+
+      - name: Install doxygen
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y doxygen curl
+
+      - name: Publish software documentation
+        shell: sh
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_SRC: ${{ inputs.src }}
+          REMOTE_ROOT: ${{ inputs.remote_root }}
+          SOFTWARE_RELOAD_URL: ${{ inputs.reload_url }}
+          HOST: ${{ secrets.HOST || secrets.OPENBSD_HOST || '' }}
+          USER: ${{ secrets.USER || secrets.OPENBSD_USER || '' }}
+          SSH_KEY: ${{ secrets.SSH_KEY || secrets.OPENBSD_SSH_KEY || '' }}
+          SOFTWARE_RELOAD_TOKEN: ${{ secrets.SOFTWARE_RELOAD_TOKEN || '' }}
+        run: |
+          set -eu
+          if [ -z "$HOST" ] || [ -z "$USER" ]; then
+            echo "HOST/USER secrets not configured; skipping remote software docs publish."
+            exit 0
+          fi
+          set -- --src "$INPUT_SRC" --remote-root "$REMOTE_ROOT"
+          if [ -n "$INPUT_NAME" ] && ! grep -qE '^[[:space:]]*id[[:space:]]*=' "$INPUT_SRC/.ttypt-docs" 2>/dev/null; then
+            set -- "$@" --id "$INPUT_NAME"
+          fi
+          sh .ci/scripts/publish-software-docs.sh "$@"
