@@ -621,7 +621,7 @@ runs:
         # Generate Scoop manifests pointing at published .msix (ZIP archive):
         # 1) backfill any package without a manifest yet,
         # 2) always overwrite the current release's manifest with the exact version just uploaded.
-        scoop_root="/var/www/htdocs/scoop"
+        scoop_root="$root/scoop"
         mkdir -p "$scoop_root"
         write_scoop_manifest() {
           _f="$1"
@@ -649,7 +649,7 @@ runs:
           [ -f "$curf" ] && write_scoop_manifest "$curf"
         done
         {
-          echo "<!DOCTYPE html><html><head><title>Index of /scoop/</title></head><body><h1>Index of /scoop/</h1><hr><pre>"
+          echo "<!DOCTYPE html><html><head><title>Index of /winget/scoop/</title></head><body><h1>Index of /winget/scoop/</h1><hr><pre>"
           for f in "$scoop_root"/*.json; do
             [ -e "$f" ] && printf '<a href="./%s">%s</a>\n' "$(basename "$f")" "$(basename "$f")"
           done
