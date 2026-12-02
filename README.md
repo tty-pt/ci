@@ -1,37 +1,42 @@
-TTY-PT Packaging & CI
+# tty-pt/ci
 
-This repository contains Dockerfiles, VM images, and GitHub Actions used to build
-and package MSYS2-like images and related artifacts.
+Shared GitHub Actions workflows, container/chroot builders, and packaging scripts for the `tty-pt` pure-C, WebAssembly, Node-API, and mobile ecosystem.
 
-Quick pointers
-- Build targets: `docker/pkg-msys`, `docker/pkg-arch`, `docker/pkg-alpine`,
-  `docker/pkg-ubuntu`, `docker/pkg-rocky`
-- GitHub Actions: see `.github/workflows/all-in-one.yml` and
-  `.github/workflows/aur.yml`
-- Documentation: `docs/install.md`
+## Reusable Workflows
 
-Large artifacts
-- This repository contains large binary artifacts (examples):
-  - `docker/pkg-msys/msys-builder.tar.zst`
-  - `docker/pkg-msys/msys2-base-x86_64-20250830.tar.zst`
-  - `docker/pkg-msys/win10.qcow2`
-  - `vms/alpine/alpine.qcow2` and `vms/alpine/alpine-standard-3.22.1-x86_64.iso`
+- **`.github/workflows/all-in-one.yml`** — Primary 9-platform release pipeline (`deb`, `apk`, `rpm`, `pacman`, `brew` [arm64 + x86_64], `openbsd`, `winget` + Scoop, `android-lib`, `ios-lib` + SwiftPM XCFrameworks) plus colocated `@tty-pt/*` npm packaging and GitHub Releases.
+- **`.github/workflows/npm.yml`** — Build-once, verify, and publish pipeline for `@tty-pt/*` npm packages (WebAssembly + up to 6 native Node-API prebuilds: `linux-x64`, `linux-arm64`, `linux-x64-musl`, `darwin-arm64`, `darwin-x64`, `win32-x64`), syncing canonical `include/` and `*.pc` files before `npm pack`, attaching verified tarballs to GitHub Releases, publishing to the self-hosted registry at `https://tty.pt/npm/`, and best-effort mirroring to `registry.npmjs.org`.
+- **`.github/workflows/mobile.yml`** — End-to-end Android (APK/AAB) and iOS (IPA/XCFramework) embedded app packaging and smoke testing (`embed/`, `mobile/`).
+- **`.github/workflows/aur.yml`** — Arch User Repository (`aur/`) synchronization.
 
-  These files increase clone size and make CI slower. Recommended approaches:
-  1) Use GitHub Releases or external storage for large blobs and reference them
-     from this repository.
-  2) Enable Git LFS for future large files (non‑destructive). Example:
-     ```
-     git lfs install
-     # add patterns to .gitattributes (see repository .gitattributes)
-     ```
-  3) If you need to permanently remove existing large files from history,
-     use `git filter-repo` or BFG — note this rewrites history and requires a
-     force-push and coordination with collaborators.
+## Composite Actions
 
-License
-- BSD-2-Clause (see `LICENSE`)
+- **`test/`** — Native test runner with submodule checkout and upstream `tty-pt` dependency installation.
+- **`package/`** — Per-platform packager (`deb`, `apk`, `rpm`, `pacman`, `brew`, `openbsd`, `winget`, `android-lib`, `ios-lib`), Node-API prebuild builder (`scripts/build-node-addon.sh`), and single-job sequential macOS (`brew arm64` → `ios-lib` → `brew x86_64`) runner.
+- **`publish/`** — Hardened SSH/SCP/rsync publisher with idempotent remote lock tokens, `scripts/ssh-retry.sh` backoff+jitter retry against `MaxStartups` contention, atomic OpenBSD `index.html`, Scoop manifest generation (`https://tty.pt/winget/scoop/`), and SwiftPM umbrella `Package.swift` generation (`https://tty.pt/ios/xcframework/`).
+- **`release/`** — GitHub Release publisher using `scripts/release-notes.sh` to extract release notes from `CHANGELOG.md`.
 
-If something is unclear or you want me to prepare the Git LFS config or a
-history-rewrite plan, tell me which option you prefer and I will prepare the
-next steps.
+## Key Scripts (`scripts/`)
+
+- `ssh-retry.sh` / `test-ssh-retry.sh` — POSIX retry wrapper for transient SSH/SCP/rsync transport drops (`--stdin` heredoc replay, fail-fast on remote command errors).
+- `publish-npm-static.sh` / `update-npm-packument.mjs` / `backfill-npm-static.sh` — Self-hosted static npm registry publisher (`https://tty.pt/npm/`).
+- `build-node-addon.sh` / `verify-node-addon.mjs` — Portable Node-API prebuild compiler, DLL/dylib bundler, and clean-install verifier.
+- `package-android-lib.sh` / `package-ios-lib.sh` / `build-deps.sh` — Cross-compiled static C library & universal XCFramework builders (`arm64-v8a`, `x86_64`, `arm64`, `sim-arm64`, `sim-x86_64`, plus static `libpng`/`freetype` sysroots).
+- `release-notes.sh` / `test-release-notes.sh` — Keep a Changelog section extractor for GitHub Release bodies.
+
+## Repository Layout & Install Docs
+
+- **`docker/`** — Container build environments (`pkg-ubuntu`, `pkg-alpine`, `pkg-rocky`, `pkg-arch`, `pkg-msys`).
+- **`docs/install.md`** — End-user installation instructions for `apt`, `apk`, `rpm`, `pacman`, Homebrew, OpenBSD `pkg_add`, Windows `winget`/Scoop, Android/iOS/SwiftPM, and `https://tty.pt/npm/`.
+
+## Verification
+
+```sh
+sh scripts/test-ssh-retry.sh
+bash scripts/test-release-notes.sh
+node scripts/test-update-npm-packument.mjs
+```
+
+## License
+
+BSD-2-Clause (see `LICENSE`).

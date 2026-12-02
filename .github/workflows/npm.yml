@@ -151,6 +151,22 @@ jobs:
               }"
           fi
 
+          # Keep npm/include and npm/*.pc synchronized with canonical repo root files
+          # before packing so published npm tarballs never ship stale C headers or .pc files.
+          if [ "$PKG_DIR" != "." ]; then
+            if [ -d "$ws/include" ] && { [ -d include ] || node -e "const f=require('./package.json').files||[]; process.exit(f.includes('include')?0:1)"; }; then
+              rm -rf include
+              cp -R "$ws/include" include
+              echo "synced $PKG_DIR/include from repository include/"
+            fi
+            if node -e "const f=require('./package.json').files||[]; process.exit(f.some(x=>x.endsWith('.pc'))?0:1)"; then
+              for pc in "$ws"/*.pc; do
+                [ -f "$pc" ] || continue
+                cp -f "$pc" "./$(basename "$pc")"
+              done
+            fi
+          fi
+
           npm config set @tty-pt:registry https://tty.pt/npm/
           npm install --ignore-scripts
 
