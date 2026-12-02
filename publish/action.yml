@@ -603,11 +603,11 @@ runs:
         printf '{"packages":[\n' > "$tmp"
         first=1
         find "$root/manifests" -name "*.installer.yaml" | sort | while IFS= read -r f; do
-          pkgid="$(grep '^PackageIdentifier:' "$f" | awk '{print $2}')"
-          pkgver="$(grep '^PackageVersion:' "$f"    | awk '{print $2}')"
-          itype="$(grep '^InstallerType:' "$f"       | awk '{print $2}')"
-          url="$(grep 'InstallerUrl:' "$f"            | awk '{print $2}')"
-          sha="$(grep 'InstallerSha256:' "$f"         | awk '{print $2}')"
+          pkgid="$(grep '^PackageIdentifier:' "$f" | tr -d '\r' | awk '{print $2}')"
+          pkgver="$(grep '^PackageVersion:' "$f"    | tr -d '\r' | awk '{print $2}')"
+          itype="$(grep '^InstallerType:' "$f"       | tr -d '\r' | awk '{print $2}')"
+          url="$(grep 'InstallerUrl:' "$f"            | tr -d '\r' | awk '{print $2}')"
+          sha="$(grep 'InstallerSha256:' "$f"         | tr -d '\r' | awk '{print $2}')"
           [ "$first" = "1" ] || printf ',\n' >> "$tmp"
           first=0
           printf '{"id":"%s","version":"%s","type":"%s","url":"%s","sha256":"%s"}' \
@@ -625,10 +625,10 @@ runs:
         mkdir -p "$scoop_root"
         write_scoop_manifest() {
           _f="$1"
-          _pkgid="$(grep '^PackageIdentifier:' "$_f" | awk '{print $2}')"
-          _pkgver="$(grep '^PackageVersion:' "$_f"    | awk '{print $2}')"
-          _url="$(grep 'InstallerUrl:' "$_f"            | awk '{print $2}')"
-          _sha="$(grep 'InstallerSha256:' "$_f"         | awk '{print $2}' | tr '[:upper:]' '[:lower:]')"
+          _pkgid="$(grep '^PackageIdentifier:' "$_f" | tr -d '\r' | awk '{print $2}')"
+          _pkgver="$(grep '^PackageVersion:' "$_f"    | tr -d '\r' | awk '{print $2}')"
+          _url="$(grep 'InstallerUrl:' "$_f"            | tr -d '\r' | awk '{print $2}')"
+          _sha="$(grep 'InstallerSha256:' "$_f"         | tr -d '\r' | awk '{print $2}' | tr '[:upper:]' '[:lower:]')"
           _sname="${_pkgid#*.}"
           [ -n "$_sname" ] && [ -n "$_url" ] && [ -n "$_sha" ] || return 0
           case "$_url" in
@@ -641,7 +641,7 @@ runs:
           esac
         }
         find "$root/manifests" -name "*.installer.yaml" | sort | while IFS= read -r f; do
-          _pid="$(grep '^PackageIdentifier:' "$f" | awk '{print $2}')"
+          _pid="$(grep '^PackageIdentifier:' "$f" | tr -d '\r' | awk '{print $2}')"
           _sn="${_pid#*.}"
           [ -n "$_sn" ] && [ ! -f "$scoop_root/${_sn}.json" ] && write_scoop_manifest "$f"
         done
