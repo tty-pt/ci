@@ -625,6 +625,13 @@ runs:
         fi
 
         deps="$(echo ${{ env.deps }} | tr ',' ' ')"
+        cleanup_ttypt_pkgs() {
+          for _p in $(pkg_info -q 2>/dev/null | grep -E '^(libstele|libcorm|libbud|libchaff|libpitch|libxylem|libislet|libjoint|liblemma|libsepal|libareole|libmm|libhyle|liblamina|libstigma|libjarvis|axil|nd-)-'); do
+            pkg_delete -I -Ddependencies "$_p" >/dev/null 2>&1 || true
+          done
+        }
+        cleanup_ttypt_pkgs
+        trap cleanup_ttypt_pkgs EXIT
         echo "📦 Installing dependencies '$deps'..."
         if test ! -z "$deps"; then
           PKG_PATH="$MY:$OFF" pkg_add -aDIu $deps
@@ -674,7 +681,7 @@ runs:
               name="$(pkg_info -f $dep | grep ^@name | head -n 1 | awk '{print $2}')"
               cate="$(pkg_info -f $dep | grep ^@comment | head -n 1 | awk '{print $2}' | awk -F= '{print $2}')"
               cate="$(echo $cate | awk -F/ '{print $1}')"
-              echo "@depend $cate:=:$name"
+              echo "@depend $cate:${dep}-*:$name"
             done
           fi
           find usr -type f | sort
