@@ -68,7 +68,7 @@ runs:
 
         IP=$(getent hosts "$HOST" | awk '{print $1}' || true)
 
-        ssh-keyscan -H "${{ inputs.host }}" >> "$HOME/.ssh/known_hosts"
+        ssh-keyscan -H "${{ inputs.host }}" >> "$HOME/.ssh/known_hosts" 2>/dev/null || true
 
         HOSTNAME="${{ inputs.host }}"
         USER="${{ inputs.user }}"
@@ -83,7 +83,10 @@ runs:
           StrictHostKeyChecking no
           LogLevel ERROR
           BatchMode yes
-          ConnectTimeout 5
+          ConnectTimeout 15
+          ConnectionAttempts 3
+          ServerAliveInterval 15
+          ServerAliveCountMax 4
         EOF
         chmod 600 $HOME/.ssh/config $HOME/.ssh/known_hosts
         cat $HOME/.ssh/config
@@ -119,6 +122,7 @@ runs:
 
         REPO_NAME="$(echo ${{ inputs.host }} | tr -d '.')"
         echo "REPO_NAME=$REPO_NAME" >> $GITHUB_ENV
+        echo "SSH_RETRY=${{ github.action_path }}/../scripts/ssh-retry.sh" >> $GITHUB_ENV
 
       shell: sh
 
@@ -144,9 +148,13 @@ runs:
         TOKEN="gh-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$$"
         echo "$TOKEN" > "$RUNNER_TEMP/ci-publish-lock.token"
         echo "⏳ Waiting for remote lock (10 min timeout)..."
-        ssh -F $HOME/.ssh/config ${{ inputs.host }} "
+        sh "$SSH_RETRY" ssh -F $HOME/.ssh/config ${{ inputs.host }} "
           mkdir -p /var/www/htdocs/${{ env.REPO }}
           cd /var/www/htdocs/${{ env.REPO }} || exit 1
+          if [ \"\$(cat publish.lock/token 2>/dev/null || echo none)\" = '$TOKEN' ]; then
+            echo '✅ Remote lock already held by us'
+            exit 0
+          fi
           tries=0
           while ! mkdir publish.lock 2>/dev/null; do
             tries=\$((tries + 1))
@@ -186,7 +194,7 @@ runs:
 
         find dist -path "*-${{ inputs.format }}-*"
 
-        rsync -avz -e "ssh -F $HOME/.ssh/config" \
+        sh "$SSH_RETRY" rsync -avz -e "ssh -F $HOME/.ssh/config" \
           --exclude='/publish.lock/' \
           "${{ inputs.user }}@${{ inputs.host }}:/var/www/htdocs/${{ env.REPO }}/" repo/
 
@@ -507,7 +515,7 @@ runs:
       shell: sh
       run: |
         echo "Syncing repository..."
-        rsync -avz -e "ssh -F $HOME/.ssh/config" \
+        sh "$SSH_RETRY" rsync -avz -e "ssh -F $HOME/.ssh/config" \
           repo/ "${{ inputs.user }}@${{ inputs.host }}:/var/www/htdocs/${{ env.REPO }}/"
 
     - name: Publish OpenBSD repo
@@ -516,15 +524,15 @@ runs:
       run: |
         echo "🦫 Publishing OpenBSD packages..."
 
-        ARCH=$(ssh -F "$HOME/.ssh/config" ${{ inputs.host }} "uname -m")
+        ARCH=$(sh "$SSH_RETRY" ssh -F "$HOME/.ssh/config" ${{ inputs.host }} "uname -m")
         TARGET="/var/www/htdocs/openbsd/$ARCH"
 
-        scp -F $HOME/.ssh/config \
+        sh "$SSH_RETRY" scp -F $HOME/.ssh/config \
         ./dist/${{ env.iden }}/${{ env.ofile }}.tgz \
           ${{ inputs.host }}:$TARGET/${{ inputs.name }}-${{ env.VERSION }}.tgz
 
         LOCAL="/var/www/var/ci-chroot/tmp/"
-        ssh -F "$HOME/.ssh/config" ${{ inputs.host }} <<EOF
+        sh "$SSH_RETRY" --stdin ssh -F "$HOME/.ssh/config" ${{ inputs.host }} <<EOF
           set -e
           cd $TARGET
 
@@ -542,7 +550,7 @@ runs:
           echo "✅ OpenBSD package index created at $TARGET/index.txt"
         EOF
 
-        ssh -F "$HOME/.ssh/config" ${{ inputs.host }} <<'EOF_IDX'
+        sh "$SSH_RETRY" --stdin ssh -F "$HOME/.ssh/config" ${{ inputs.host }} <<'EOF_IDX'
           set -eu
           ARCH=$(uname -m)
           cd "/var/www/htdocs/openbsd/$ARCH"
@@ -552,8 +560,9 @@ runs:
               [ -f "$f" ] && printf "<a href=\"./%s\">%s</a>\n" "$f" "$f"
             done
             echo "</pre><hr></body></html>"
-          } >index.html
-          chmod 644 index.html
+          } >index.html.tmp
+          chmod 644 index.html.tmp
+          mv -f index.html.tmp index.html
         EOF_IDX
 
     - name: Publish winget repo
@@ -572,29 +581,29 @@ runs:
         remote_pkg="$remote_root/${{ env.arch }}"
 
         # Create remote directories
-        ssh -F $HOME/.ssh/config ${{ inputs.host }} \
+        sh "$SSH_RETRY" ssh -F $HOME/.ssh/config ${{ inputs.host }} \
           "mkdir -p $remote_manifests $remote_pkg"
 
         # Upload the .msix package
-        scp -F $HOME/.ssh/config \
+        sh "$SSH_RETRY" scp -F $HOME/.ssh/config \
           dist/${{ env.iden }}/${{ env.ofile }}.msix \
           ${{ inputs.host }}:$remote_pkg/
 
         # Upload the setup.exe (if present)
         setupexe="dist/${{ env.iden }}/${{ env.ofile }}-setup.exe"
         if [ -f "$setupexe" ]; then
-          scp -F $HOME/.ssh/config "$setupexe" ${{ inputs.host }}:$remote_pkg/
+          sh "$SSH_RETRY" scp -F $HOME/.ssh/config "$setupexe" ${{ inputs.host }}:$remote_pkg/
         fi
 
         # Upload the winget YAML manifests
-        scp -F $HOME/.ssh/config \
+        sh "$SSH_RETRY" scp -F $HOME/.ssh/config \
           dist/${{ env.iden }}/manifests/$pkgId.yaml \
           dist/${{ env.iden }}/manifests/$pkgId.installer.yaml \
           dist/${{ env.iden }}/manifests/$pkgId.locale.en-US.yaml \
           ${{ inputs.host }}:$remote_manifests/
 
         # Regenerate the flat package index JSON on the server
-        ssh -F $HOME/.ssh/config ${{ inputs.host }} sh <<'ENDSSH'
+        sh "$SSH_RETRY" --stdin ssh -F $HOME/.ssh/config ${{ inputs.host }} sh <<'ENDSSH'
         set -e
         root="/var/www/htdocs/${{ env.REPO }}"
         index="$root/index.json"
@@ -688,10 +697,10 @@ runs:
           (cd "$(dirname "$tar")" && sha256sum "$base" > "${base}.sha256")
 
           echo "🤖 Publishing Android static library $base (ABI: $abi)..."
-          ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" "mkdir -p '$remote_root/$abi'"
-          scp -F "$HOME/.ssh/config" "$tar" "$sha_file" "${{ inputs.host }}:$remote_root/$abi/"
+          sh "$SSH_RETRY" ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" "mkdir -p '$remote_root/$abi'"
+          sh "$SSH_RETRY" scp -F "$HOME/.ssh/config" "$tar" "$sha_file" "${{ inputs.host }}:$remote_root/$abi/"
 
-          ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" sh -s -- "$remote_root/$abi" "$name" "$version" "$abi" <<'EOF_ANDROID'
+          sh "$SSH_RETRY" --stdin ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" sh -s -- "$remote_root/$abi" "$name" "$version" "$abi" <<'EOF_ANDROID'
             set -eu
             dir="$1"
             name="$2"
@@ -755,10 +764,10 @@ runs:
           (cd "$(dirname "$tar")" && sha256sum "$base" > "${base}.sha256")
 
           echo "🍎 Publishing iOS static library $base (slice: $slice)..."
-          ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" "mkdir -p '$remote_root/$slice'"
-          scp -F "$HOME/.ssh/config" "$tar" "$sha_file" "${{ inputs.host }}:$remote_root/$slice/"
+          sh "$SSH_RETRY" ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" "mkdir -p '$remote_root/$slice'"
+          sh "$SSH_RETRY" scp -F "$HOME/.ssh/config" "$tar" "$sha_file" "${{ inputs.host }}:$remote_root/$slice/"
 
-          ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" sh -s -- "$remote_root/$slice" "$name" "$version" "$slice" <<'EOF_IOS'
+          sh "$SSH_RETRY" --stdin ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" sh -s -- "$remote_root/$slice" "$name" "$version" "$slice" <<'EOF_IOS'
             set -eu
             dir="$1"
             name="$2"
@@ -804,10 +813,10 @@ runs:
           (cd "$(dirname "$zipf")" && sha256sum "$base" > "${base}.sha256")
 
           echo "🍎 Publishing iOS XCFramework $base..."
-          ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" "mkdir -p '$remote_root/xcframework'"
-          scp -F "$HOME/.ssh/config" "$zipf" "$sha_file" "${{ inputs.host }}:$remote_root/xcframework/"
+          sh "$SSH_RETRY" ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" "mkdir -p '$remote_root/xcframework'"
+          sh "$SSH_RETRY" scp -F "$HOME/.ssh/config" "$zipf" "$sha_file" "${{ inputs.host }}:$remote_root/xcframework/"
 
-          ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" sh -s -- "$remote_root/xcframework" "$name" "$version" <<'EOF_IOS_XCF'
+          sh "$SSH_RETRY" --stdin ssh -F "$HOME/.ssh/config" "${{ inputs.host }}" sh -s -- "$remote_root/xcframework" "$name" "$version" <<'EOF_IOS_XCF'
             set -eu
             dir="$1"
             name="$2"
@@ -946,28 +955,17 @@ runs:
         fi
         TOKEN="$(cat "$RUNNER_TEMP/ci-publish-lock.token")"
         echo "🔓 Releasing remote lock..."
-        attempt=0
-        released=0
-        while [ "$attempt" -lt 5 ]; do
-          attempt=$((attempt + 1))
-          if ssh -F $HOME/.ssh/config ${{ inputs.host }} "
-            cd /var/www/htdocs/${{ env.REPO }} || exit 0
-            cur=\$(cat publish.lock/token 2>/dev/null || echo none)
-            if [ \"\$cur\" = '$TOKEN' ]; then
-              rm -rf publish.lock
-              echo \"released (owner \$cur)\" >&2
-            else
-              echo \"not releasing: held by '\$cur', not by us\" >&2
-            fi
-          "; then
-            released=1
-            break
+        if sh "$SSH_RETRY" ssh -F $HOME/.ssh/config ${{ inputs.host }} "
+          cd /var/www/htdocs/${{ env.REPO }} || exit 0
+          cur=\$(cat publish.lock/token 2>/dev/null || echo none)
+          if [ \"\$cur\" = '$TOKEN' ]; then
+            rm -rf publish.lock
+            echo \"released (owner \$cur)\" >&2
+          else
+            echo \"not releasing: held by '\$cur', not by us\" >&2
           fi
-          echo "⚠️ Release lock SSH attempt $attempt/5 failed; retrying..." >&2
-          sleep 2
-        done
-        if [ "$released" -eq 1 ]; then
+        "; then
           echo '✅ Remote lock released.'
         else
-          echo '⚠️ Failed to release remote lock after 5 attempts.' >&2
+          echo '⚠️ Failed to release remote lock after retries.' >&2
         fi

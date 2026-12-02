@@ -136,7 +136,7 @@ runs:
 
         IP=$(getent hosts "$HOST" | awk '{print $1}' || true)
 
-        ssh-keyscan -H "${{ inputs.host }}" >> "$HOME/.ssh/known_hosts"
+        ssh-keyscan -H "${{ inputs.host }}" >> "$HOME/.ssh/known_hosts" 2>/dev/null || true
 
         HOSTNAME="${{ inputs.host }}"
         USER="${{ inputs.user }}"
@@ -151,7 +151,10 @@ runs:
           StrictHostKeyChecking no
           LogLevel ERROR
           BatchMode yes
-          ConnectTimeout 5
+          ConnectTimeout 15
+          ConnectionAttempts 3
+          ServerAliveInterval 15
+          ServerAliveCountMax 4
         EOF
         chmod 600 $HOME/.ssh/config $HOME/.ssh/known_hosts
         cat $HOME/.ssh/config
@@ -521,10 +524,15 @@ runs:
         LOCKFILE=$LOCKDIR/ci-chroot.lock
         TOKEN="gh-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$$"
         echo "$TOKEN" > "$RUNNER_TEMP/ci-chroot-lock.token"
+        SSH_RETRY="${{ github.action_path }}/../scripts/ssh-retry.sh"
 
-        ssh -F $HOME/.ssh/config ${{ inputs.host }} "
+        sh "$SSH_RETRY" ssh -F $HOME/.ssh/config ${{ inputs.host }} "
           cd $LOCKDIR || exit 1
           LOCKFILE=$LOCKFILE
+          if [ \"\$(cat \$LOCKFILE/token 2>/dev/null || echo none)\" = '$TOKEN' ]; then
+            echo '✅ Chroot lock already held by us' >&2
+            exit 0
+          fi
           tries=0
           while true; do
             if mkdir \$LOCKFILE 2>/dev/null; then
@@ -588,13 +596,14 @@ runs:
           --exclude-vcs \
           "${{ inputs.name }}" $EXTRA_TAR
 
-        scp -o ConnectTimeout=10 -F "$HOME/.ssh/config" \
+        SSH_RETRY="${{ github.action_path }}/../scripts/ssh-retry.sh"
+        sh "$SSH_RETRY" scp -o ConnectTimeout=15 -F "$HOME/.ssh/config" \
           "$UPLOAD/${{ inputs.name }}.tar.gz" \
           "${{ inputs.host }}:/var/www/var/ci-chroot/usr/src/${{ inputs.name }}.tar.gz"
         echo "✅ Uploaded ${{ inputs.name }}.tar.gz to ci-chroot staging"
         rm -rf "$UPLOAD"
 
-        ssh -F $HOME/.ssh/config ${{ inputs.host }} <<'EOF_IDX'
+        sh "$SSH_RETRY" --stdin ssh -F $HOME/.ssh/config ${{ inputs.host }} <<'EOF_IDX'
         set -eu
         ARCH=$(uname -m)
         cd "/var/www/htdocs/openbsd/$ARCH"
@@ -609,7 +618,7 @@ runs:
         mv -f index.html.tmp index.html
         EOF_IDX
 
-        ssh -F $HOME/.ssh/config ${{ inputs.host }} doas /usr/local/sbin/ci-chroot <<'EOF'
+        sh "$SSH_RETRY" --stdin ssh -F $HOME/.ssh/config ${{ inputs.host }} doas /usr/local/sbin/ci-chroot <<'EOF'
         set -eu
         # Refresh the holder's heartbeat so a long build is never mistaken for
         # a dead one and broken out from under.
@@ -640,6 +649,7 @@ runs:
 
         cd /usr/src
 
+        rm -rf ${{ inputs.name }} $stage
         echo mkdir -p ${{ inputs.name }} dist-openbsd $stage
         mkdir -p ${{ inputs.name }} dist-openbsd $stage
 
@@ -650,7 +660,6 @@ runs:
           exit 1
         fi
         tar xzf ${{ inputs.name }}.tar.gz
-        rm ${{ inputs.name }}.tar.gz
 
         cd ${{ inputs.name }}
 
@@ -724,10 +733,10 @@ runs:
         ls -lh
         EOF
 
-        mkdir ${{ env.iden }}
-        scp -F $HOME/.ssh/config ${{ inputs.host }}:/var/www/var/ci-chroot/usr/src/dist-openbsd/${{ env.ofile }}.tgz ${{ env.iden }}/
+        mkdir -p ${{ env.iden }}
+        sh "$SSH_RETRY" scp -F $HOME/.ssh/config ${{ inputs.host }}:/var/www/var/ci-chroot/usr/src/dist-openbsd/${{ env.ofile }}.tgz ${{ env.iden }}/
 
-        ssh -F $HOME/.ssh/config ${{ inputs.host }} doas /usr/local/sbin/ci-chroot <<'EOF'
+        sh "$SSH_RETRY" --stdin ssh -F $HOME/.ssh/config ${{ inputs.host }} doas /usr/local/sbin/ci-chroot <<'EOF'
         cd /usr/src/
         rm -rf mk ${{ inputs.name }} ${{ inputs.name }}.tar.gz \
           dist-openbsd/${{ env.ofile }}.tgz \
@@ -745,7 +754,8 @@ runs:
           exit 0
         fi
         TOKEN="$(cat "$RUNNER_TEMP/ci-chroot-lock.token")"
-        ssh -F $HOME/.ssh/config ${{ inputs.host }} "
+        SSH_RETRY="${{ github.action_path }}/../scripts/ssh-retry.sh"
+        sh "$SSH_RETRY" ssh -F $HOME/.ssh/config ${{ inputs.host }} "
           LOCKFILE=/var/www/var/ci-chroot/usr/src/ci-chroot.lock
           cur=\$(cat \$LOCKFILE/token 2>/dev/null || echo none)
           if [ \"\$cur\" = '$TOKEN' ]; then

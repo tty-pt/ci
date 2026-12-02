@@ -22,6 +22,7 @@ REMOTE_ROOT="${REMOTE_ROOT:-/var/www/htdocs/npm}"
 BASE_URL="${BASE_URL:-https://${HOST}/npm}"
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 UPDATER="$SCRIPT_DIR/update-npm-packument.mjs"
+SSH_RETRY="$SCRIPT_DIR/ssh-retry.sh"
 
 [ -f "$TGZ" ] || { echo "❌ Tarball not found: $TGZ" >&2; exit 1; }
 [ -f "$UPDATER" ] || { echo "❌ Packument updater not found: $UPDATER" >&2; exit 1; }
@@ -35,7 +36,7 @@ cleanup() {
   rc=$?
   if [ "$LOCK_ACQUIRED" -eq 1 ] && [ -f "$SSH_CFG" ]; then
     echo "🔓 Releasing remote npm registry lock..."
-    ssh -F "$SSH_CFG" "$HOST" sh -s -- "$REMOTE_ROOT" "$LOCK_TOKEN" <<'EOF_UNLOCK' || true
+    sh "$SSH_RETRY" --stdin ssh -F "$SSH_CFG" "$HOST" sh -s -- "$REMOTE_ROOT" "$LOCK_TOKEN" <<'EOF_UNLOCK' || true
       set -eu
       root="$1"
       tok="$2"
@@ -80,7 +81,10 @@ Host $HOST
   StrictHostKeyChecking no
   LogLevel ERROR
   BatchMode yes
-  ConnectTimeout 10
+  ConnectTimeout 15
+  ConnectionAttempts 3
+  ServerAliveInterval 15
+  ServerAliveCountMax 4
 EOF
 else
   cat > "$SSH_CFG" <<EOF
@@ -91,7 +95,10 @@ Host $HOST
   StrictHostKeyChecking no
   LogLevel ERROR
   BatchMode yes
-  ConnectTimeout 10
+  ConnectTimeout 15
+  ConnectionAttempts 3
+  ServerAliveInterval 15
+  ServerAliveCountMax 4
 EOF
 fi
 chmod 600 "$SSH_CFG"
@@ -99,7 +106,7 @@ umask 022
 
 # Ensure remote root exists and acquire atomic publish.lock.
 echo "🔒 Acquiring remote lock on ${HOST}:${REMOTE_ROOT}..."
-ssh -F "$SSH_CFG" "$HOST" sh -s -- "$REMOTE_ROOT" "$LOCK_TOKEN" <<'EOF_LOCK'
+sh "$SSH_RETRY" --stdin ssh -F "$SSH_CFG" "$HOST" sh -s -- "$REMOTE_ROOT" "$LOCK_TOKEN" <<'EOF_LOCK'
   set -eu
   root="$1"
   tok="$2"
@@ -109,6 +116,10 @@ ssh -F "$SSH_CFG" "$HOST" sh -s -- "$REMOTE_ROOT" "$LOCK_TOKEN" <<'EOF_LOCK'
     exit 1
   fi
   cd "$root"
+  if [ "$(cat publish.lock/token 2>/dev/null || echo none)" = "$tok" ]; then
+    echo "✅ Remote npm lock already held by us"
+    exit 0
+  fi
   tries=0
   while ! mkdir publish.lock 2>/dev/null; do
     tries=$((tries + 1))
@@ -141,14 +152,20 @@ remote_pkg_dir="$REMOTE_ROOT"
 if [ -n "$PKG_SCOPE" ]; then
   remote_pkg_dir="$REMOTE_ROOT/$PKG_SCOPE"
 fi
-ssh -n -F "$SSH_CFG" "$HOST" "mkdir -p '$REMOTE_ROOT/-' '$remote_pkg_dir'"
+sh "$SSH_RETRY" ssh -n -F "$SSH_CFG" "$HOST" "mkdir -p '$REMOTE_ROOT/-' '$remote_pkg_dir'"
 
 # Pull existing packument (if this package was published before) so we merge versions.
-if scp -F "$SSH_CFG" "${HOST}:${REMOTE_ROOT}/${PKG_REL}" "$WORK/existing.json" 2>/dev/null; then
+# Distinguish missing remote file (exit 42) from transient SSH transport failure (exit 255, retried).
+fetch_rc=0
+sh "$SSH_RETRY" ssh -n -F "$SSH_CFG" "$HOST" "if [ -f '$REMOTE_ROOT/$PKG_REL' ]; then cat '$REMOTE_ROOT/$PKG_REL'; else exit 42; fi" > "$WORK/existing.json" || fetch_rc=$?
+if [ "$fetch_rc" -eq 0 ]; then
   echo "📄 Loaded existing packument for ${PKG_NAME}"
-else
+elif [ "$fetch_rc" -eq 42 ]; then
   echo "📄 Creating new packument for ${PKG_NAME}"
   rm -f "$WORK/existing.json"
+else
+  echo "❌ Failed to check existing packument for ${PKG_NAME} (exit $fetch_rc)" >&2
+  exit "$fetch_rc"
 fi
 
 if [ -f "$WORK/existing.json" ]; then
@@ -170,10 +187,10 @@ fi
 cp "$TGZ" "$WORK/$TGZ_NAME"
 (cd "$WORK" && sha256sum "$TGZ_NAME" > "${TGZ_NAME}.sha256")
 
-scp -F "$SSH_CFG" "$WORK/$TGZ_NAME" "$WORK/${TGZ_NAME}.sha256" "${HOST}:${REMOTE_ROOT}/-/"
-scp -F "$SSH_CFG" "$WORK/packument.json" "${HOST}:${REMOTE_ROOT}/${PKG_REL}.tmp"
+sh "$SSH_RETRY" scp -F "$SSH_CFG" "$WORK/$TGZ_NAME" "$WORK/${TGZ_NAME}.sha256" "${HOST}:${REMOTE_ROOT}/-/"
+sh "$SSH_RETRY" scp -F "$SSH_CFG" "$WORK/packument.json" "${HOST}:${REMOTE_ROOT}/${PKG_REL}.tmp"
 
-ssh -F "$SSH_CFG" "$HOST" sh -s -- "$REMOTE_ROOT" "$PKG_REL" "$TGZ_NAME" "$BASE_URL" <<'EOF_COMMIT'
+sh "$SSH_RETRY" --stdin ssh -F "$SSH_CFG" "$HOST" sh -s -- "$REMOTE_ROOT" "$PKG_REL" "$TGZ_NAME" "$BASE_URL" <<'EOF_COMMIT'
   set -eu
   root="$1"
   rel="$2"
