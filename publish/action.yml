@@ -618,24 +618,35 @@ runs:
         chmod 644 "$index"
         echo "winget index updated: $index"
 
-        # Generate Scoop manifests pointing at each latest published .msix (ZIP archive)
+        # Generate Scoop manifests pointing at published .msix (ZIP archive):
+        # 1) backfill any package without a manifest yet,
+        # 2) always overwrite the current release's manifest with the exact version just uploaded.
         scoop_root="/var/www/htdocs/scoop"
         mkdir -p "$scoop_root"
-        find "$root/manifests" -name "*.installer.yaml" | sort | while IFS= read -r f; do
-          pkgid="$(grep '^PackageIdentifier:' "$f" | awk '{print $2}')"
-          pkgver="$(grep '^PackageVersion:' "$f"    | awk '{print $2}')"
-          url="$(grep 'InstallerUrl:' "$f"            | awk '{print $2}')"
-          sha="$(grep 'InstallerSha256:' "$f"         | awk '{print $2}' | tr '[:upper:]' '[:lower:]')"
-          sname="${pkgid#*.}"
-          [ -n "$sname" ] && [ -n "$url" ] && [ -n "$sha" ] || continue
-          case "$url" in
+        write_scoop_manifest() {
+          _f="$1"
+          _pkgid="$(grep '^PackageIdentifier:' "$_f" | awk '{print $2}')"
+          _pkgver="$(grep '^PackageVersion:' "$_f"    | awk '{print $2}')"
+          _url="$(grep 'InstallerUrl:' "$_f"            | awk '{print $2}')"
+          _sha="$(grep 'InstallerSha256:' "$_f"         | awk '{print $2}' | tr '[:upper:]' '[:lower:]')"
+          _sname="${_pkgid#*.}"
+          [ -n "$_sname" ] && [ -n "$_url" ] && [ -n "$_sha" ] || return 0
+          case "$_url" in
             *.msix)
-              mtmp="$(mktemp)"
-              printf '{\n  "version": "%s",\n  "description": "tty.pt %s package",\n  "homepage": "https://github.com/tty-pt/%s",\n  "license": "BSD-2-Clause",\n  "url": "%s#/dl.zip",\n  "hash": "%s",\n  "extract_dir": "mingw64",\n  "env_add_path": "bin"\n}\n'                 "$pkgver" "$sname" "$sname" "$url" "$sha" > "$mtmp"
-              mv -f "$mtmp" "$scoop_root/${sname}.json"
-              chmod 644 "$scoop_root/${sname}.json"
+              _mtmp="$(mktemp)"
+              printf '{\n  "version": "%s",\n  "description": "tty.pt %s package",\n  "homepage": "https://github.com/tty-pt/%s",\n  "license": "BSD-2-Clause",\n  "url": "%s#/dl.zip",\n  "hash": "%s",\n  "extract_dir": "mingw64",\n  "env_add_path": "bin"\n}\n' "$_pkgver" "$_sname" "$_sname" "$_url" "$_sha" > "$_mtmp"
+              mv -f "$_mtmp" "$scoop_root/${_sname}.json"
+              chmod 644 "$scoop_root/${_sname}.json"
               ;;
           esac
+        }
+        find "$root/manifests" -name "*.installer.yaml" | sort | while IFS= read -r f; do
+          _pid="$(grep '^PackageIdentifier:' "$f" | awk '{print $2}')"
+          _sn="${_pid#*.}"
+          [ -n "$_sn" ] && [ ! -f "$scoop_root/${_sn}.json" ] && write_scoop_manifest "$f"
+        done
+        for curf in "$root"/manifests/*/*/"${{ inputs.name }}"/"${{ env.VERSION }}"/*.installer.yaml; do
+          [ -f "$curf" ] && write_scoop_manifest "$curf"
         done
         {
           echo "<!DOCTYPE html><html><head><title>Index of /scoop/</title></head><body><h1>Index of /scoop/</h1><hr><pre>"
@@ -844,25 +855,25 @@ runs:
 
             cur_sum="$(awk '{print $1}' "${name}-${version}-ios-xcframework.zip.sha256" 2>/dev/null || true)"
             if [ -n "$cur_sum" ]; then
-              cat > "${name}-Package.swift.tmp" <<EOF_ONE_SPM
-// swift-tools-version: 5.9
-import PackageDescription
-
-let package = Package(
-    name: "${name}",
-    platforms: [.iOS(.v15)],
-    products: [
-        .library(name: "${name}", targets: ["${name}"]),
-    ],
-    targets: [
-        .binaryTarget(
-            name: "${name}",
-            url: "https://tty.pt/ios/xcframework/${name}-${version}-ios-xcframework.zip",
-            checksum: "${cur_sum}"
-        ),
-    ]
-)
-EOF_ONE_SPM
+              {
+                echo "// swift-tools-version: 5.9"
+                echo "import PackageDescription"
+                echo ""
+                echo "let package = Package("
+                printf '    name: "%s",\n' "${name}"
+                echo "    platforms: [.iOS(.v15)],"
+                echo "    products: ["
+                printf '        .library(name: "%s", targets: ["%s"]),\n' "${name}" "${name}"
+                echo "    ],"
+                echo "    targets: ["
+                echo "        .binaryTarget("
+                printf '            name: "%s",\n' "${name}"
+                printf '            url: "https://tty.pt/ios/xcframework/%s-%s-ios-xcframework.zip",\n' "${name}" "${version}"
+                printf '            checksum: "%s"\n' "${cur_sum}"
+                echo "        ),"
+                echo "    ]"
+                echo ")"
+              } > "${name}-Package.swift.tmp"
               mv -f "${name}-Package.swift.tmp" "${name}-Package.swift"
               chmod 644 "${name}-Package.swift"
             fi
