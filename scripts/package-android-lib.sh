@@ -86,7 +86,7 @@ for raw in $(printf '%s' "$DEPS_RAW" | tr ',' ' '); do
 		openssl|libssl-dev|openssl-dev|openssl-devel)
 			third_party_deps="$(add_unique "$third_party_deps" openssl)"
 			;;
-		zlib|zlib1g-dev|zlib-dev|zlib-devel|libbsd-dev|bsd|doxygen|cmake|pkg-config|make|gcc|clang|git)
+		zlib|zlib1g-dev|zlib-dev|zlib-devel|libbsd-dev|bsd|poppler|poppler-utils|doxygen|cmake|pkg-config|make|gcc|clang|git)
 			# Built into Android NDK sysroot (zlib/bionic) or host-only build tools.
 			;;
 		*)
@@ -204,9 +204,9 @@ for abi in $ANDROID_ABIS; do
 	[ -n "$MK_INC_DIR" ] && set -- -I "$MK_INC_DIR"
 
 	# Clean objects/archives between ABIs (including nested src/*/*.o).
-	if [ -d src ]; then
-		find src \( -name '*.o' -o -name '*.o.d' \) -delete
-	fi
+	for d in src ux; do
+		[ -d "$d" ] && find "$d" \( -name '*.o' -o -name '*.o.d' \) -delete
+	done
 	rm -f lib/*.a objects-set.mk
 
 	echo "==> [android-lib] Building static $NAME for $abi ($CROSS_ARCH)..."
@@ -269,9 +269,9 @@ for abi in $ANDROID_ABIS; do
 	tar -tzf "$TAR" | sed 's/^/    /'
 
 	# Clean cross-compiled objects so workspace stays clean for subsequent steps.
-	if [ -d src ]; then
-		find src \( -name '*.o' -o -name '*.o.d' \) -delete
-	fi
+	for d in src ux; do
+		[ -d "$d" ] && find "$d" \( -name '*.o' -o -name '*.o.d' \) -delete
+	done
 	rm -f lib/*.a
 	git checkout -- objects-set.mk 2>/dev/null || rm -f objects-set.mk
 done

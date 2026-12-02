@@ -64,7 +64,7 @@ for raw in $(printf '%s' "$DEPS_RAW" | tr ',' ' '); do
 		openssl|openssl@3|libssl-dev|openssl-dev|openssl-devel)
 			third_party_deps="$(add_unique "$third_party_deps" openssl)"
 			;;
-		zlib|zlib1g-dev|zlib-dev|zlib-devel|libbsd-dev|bsd|doxygen|cmake|pkg-config|make|gcc|clang|git)
+		zlib|zlib1g-dev|zlib-dev|zlib-devel|libbsd-dev|bsd|poppler|poppler-utils|doxygen|cmake|pkg-config|make|gcc|clang|git)
 			# Built into Apple iOS SDK (libz/libSystem) or host-only build tools.
 			;;
 		*)
@@ -188,9 +188,9 @@ for slice in $IOS_SLICES; do
 	[ -n "$MK_INC_DIR" ] && set -- -I "$MK_INC_DIR"
 
 	# Clean objects/archives between slices (including nested src/*/*.o).
-	if [ -d src ]; then
-		find src \( -name '*.o' -o -name '*.o.d' \) -delete
-	fi
+	for d in src ux; do
+		[ -d "$d" ] && find "$d" \( -name '*.o' -o -name '*.o.d' \) -delete
+	done
 	rm -f lib/*.a objects-set.mk
 
 	echo "==> [ios-lib] Building static $NAME for $slice ($SDK_NAME/$CROSS_ARCH)..."
@@ -251,9 +251,9 @@ for slice in $IOS_SLICES; do
 	ls -lh "$TAR"
 	tar -tzf "$TAR" | sed 's/^/    /'
 
-	if [ -d src ]; then
-		find src \( -name '*.o' -o -name '*.o.d' \) -delete
-	fi
+	for d in src ux; do
+		[ -d "$d" ] && find "$d" \( -name '*.o' -o -name '*.o.d' \) -delete
+	done
 	rm -f lib/*.a
 	git checkout -- objects-set.mk 2>/dev/null || rm -f objects-set.mk
 done
