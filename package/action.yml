@@ -1353,6 +1353,9 @@ runs:
         if [ -n "$(find stage/usr/share -mindepth 1 -print -quit 2>/dev/null)" ]; then
           echo "${{ env.PREFIX }}/share/*" >> "$SPEC"
         fi
+        if [ -n "$(find stage/usr/etc -mindepth 1 -print -quit 2>/dev/null)" ]; then
+          echo "${{ env.PREFIX }}/etc/*" >> "$SPEC"
+        fi
 
         echo ""                           >> $SPEC
         echo "%changelog"                 >> $SPEC
