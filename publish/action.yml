@@ -640,18 +640,24 @@ runs:
               ;;
           esac
         }
-        find "$root/manifests" -name "*.installer.yaml" | sort | while IFS= read -r f; do
+        find "$root/manifests" -name "*.installer.yaml" | sort -r | while IFS= read -r f; do
           _pid="$(grep '^PackageIdentifier:' "$f" | tr -d '\r' | awk '{print $2}')"
           _sn="${_pid#*.}"
-          [ -n "$_sn" ] && [ ! -f "$scoop_root/${_sn}.json" ] && write_scoop_manifest "$f"
+          if [ -n "$_sn" ] && [ ! -f "$scoop_root/${_sn}.json" ]; then
+            write_scoop_manifest "$f"
+          fi
         done
         for curf in "$root"/manifests/*/*/"${{ inputs.name }}"/"${{ env.VERSION }}"/*.installer.yaml; do
-          [ -f "$curf" ] && write_scoop_manifest "$curf"
+          if [ -f "$curf" ]; then
+            write_scoop_manifest "$curf"
+          fi
         done
         {
           echo "<!DOCTYPE html><html><head><title>Index of /winget/scoop/</title></head><body><h1>Index of /winget/scoop/</h1><hr><pre>"
           for f in "$scoop_root"/*.json; do
-            [ -e "$f" ] && printf '<a href="./%s">%s</a>\n' "$(basename "$f")" "$(basename "$f")"
+            if [ -e "$f" ]; then
+              printf '<a href="./%s">%s</a>\n' "$(basename "$f")" "$(basename "$f")"
+            fi
           done
           echo "</pre><hr></body></html>"
         } > "$scoop_root/index.html.tmp"
