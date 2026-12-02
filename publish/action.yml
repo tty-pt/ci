@@ -390,7 +390,8 @@ runs:
         fi
 
         cd ${{ env.arch }}
-        for pkg in *.pkg.tar.*; do
+        pkgs=""
+        for pkg in $(ls -1 *.pkg.tar.* 2>/dev/null | sort -V); do
           case "$pkg" in
             *.asc|*.sig) continue ;;  # skip detached signatures
           esac
@@ -611,7 +612,7 @@ runs:
 
         printf '{"packages":[\n' > "$tmp"
         first=1
-        find "$root/manifests" -name "*.installer.yaml" | sort | while IFS= read -r f; do
+        find "$root/manifests" -name "*.installer.yaml" | sort -V | while IFS= read -r f; do
           pkgid="$(grep '^PackageIdentifier:' "$f" | tr -d '\r' | awk '{print $2}')"
           pkgver="$(grep '^PackageVersion:' "$f"    | tr -d '\r' | awk '{print $2}')"
           itype="$(grep '^InstallerType:' "$f"       | tr -d '\r' | awk '{print $2}')"
@@ -649,7 +650,7 @@ runs:
               ;;
           esac
         }
-        find "$root/manifests" -name "*.installer.yaml" | sort -r | while IFS= read -r f; do
+        find "$root/manifests" -name "*.installer.yaml" | sort -Vr | while IFS= read -r f; do
           _pid="$(grep '^PackageIdentifier:' "$f" | tr -d '\r' | awk '{print $2}')"
           _sn="${_pid#*.}"
           if [ -n "$_sn" ] && [ ! -f "$scoop_root/${_sn}.json" ]; then
