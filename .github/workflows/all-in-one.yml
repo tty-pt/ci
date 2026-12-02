@@ -523,7 +523,7 @@ jobs:
 
             local repodir="../$dep"
             if [ ! -d "$repodir" ]; then
-              git clone --depth 1 --branch main "https://github.com/tty-pt/$dep.git" "$repodir"
+              git clone --depth 1 --recurse-submodules --shallow-submodules --branch main "https://github.com/tty-pt/$dep.git" "$repodir"
             fi
             if [ -f "$repodir/.github/workflows/ci.yml" ]; then
               local subdeps
