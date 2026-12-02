@@ -604,8 +604,9 @@ runs:
             [ -f "$f" ] && printf "<a href=\"./%s\">%s</a>\n" "$f" "$f"
           done
           echo "</pre><hr></body></html>"
-        } >index.html
-        chmod 644 index.html
+        } >index.html.tmp
+        chmod 644 index.html.tmp
+        mv -f index.html.tmp index.html
         EOF_IDX
 
         ssh -F $HOME/.ssh/config ${{ inputs.host }} doas /usr/local/sbin/ci-chroot <<'EOF'
