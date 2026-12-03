@@ -13,6 +13,11 @@ on:
         required: false
         default: "."
         type: string
+      category:
+        description: "Fallback category label (overridden by .ttypt-docs category if set)"
+        required: false
+        default: ""
+        type: string
       remote_root:
         description: "Remote var/software directory on host"
         required: false
@@ -39,6 +44,44 @@ on:
       SOFTWARE_RELOAD_TOKEN:
         required: false
 
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: "Target public repository (owner/name, default: this repo)"
+        required: false
+        default: ""
+        type: string
+      ref:
+        description: "Git ref (branch or tag) to check out (empty = default branch)"
+        required: false
+        default: ""
+        type: string
+      src:
+        description: "Source directory inside the repository"
+        required: false
+        default: "."
+        type: string
+      name:
+        description: "Fallback software entry ID (overridden by .ttypt-docs id if set)"
+        required: false
+        default: ""
+        type: string
+      category:
+        description: "Fallback category label (overridden by .ttypt-docs category if set)"
+        required: false
+        default: ""
+        type: string
+      remote_root:
+        description: "Remote var/software directory on host"
+        required: false
+        default: "/var/www/var/software"
+        type: string
+      reload_url:
+        description: "Optional explicit live reload endpoint URL"
+        required: false
+        default: ""
+        type: string
+
 jobs:
   publish-docs:
     runs-on: ubuntu-latest
@@ -46,6 +89,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          repository: ${{ inputs.repo || github.repository }}
+          ref: ${{ inputs.ref || '' }}
           fetch-depth: 0
 
       - name: Checkout tty-pt/ci
@@ -64,8 +109,9 @@ jobs:
         shell: sh
         env:
           INPUT_NAME: ${{ inputs.name }}
-          INPUT_SRC: ${{ inputs.src }}
-          REMOTE_ROOT: ${{ inputs.remote_root }}
+          INPUT_SRC: ${{ inputs.src || '.' }}
+          INPUT_CATEGORY: ${{ inputs.category }}
+          REMOTE_ROOT: ${{ inputs.remote_root || '/var/www/var/software' }}
           SOFTWARE_RELOAD_URL: ${{ inputs.reload_url }}
           HOST: ${{ secrets.HOST || secrets.OPENBSD_HOST || '' }}
           USER: ${{ secrets.USER || secrets.OPENBSD_USER || '' }}
@@ -80,5 +126,8 @@ jobs:
           set -- --src "$INPUT_SRC" --remote-root "$REMOTE_ROOT"
           if [ -n "$INPUT_NAME" ] && ! grep -qE '^[[:space:]]*id[[:space:]]*=' "$INPUT_SRC/.ttypt-docs" 2>/dev/null; then
             set -- "$@" --id "$INPUT_NAME"
+          fi
+          if [ -n "$INPUT_CATEGORY" ] && ! grep -qE '^[[:space:]]*category[[:space:]]*=' "$INPUT_SRC/.ttypt-docs" 2>/dev/null; then
+            set -- "$@" --category "$INPUT_CATEGORY"
           fi
           sh .ci/scripts/publish-software-docs.sh "$@"

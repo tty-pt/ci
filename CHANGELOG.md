@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Reusable Software Docs Publishing Workflow (`.github/workflows/docs.yml`, `.github/workflows/all-in-one.yml`, `scripts/publish-software-docs.sh`, `scripts/test-publish-software-docs.sh`)**:
   - Added reusable `docs.yml` workflow and `.ttypt-docs` publisher (`bb53a3d`) generating Doxygen `man(3)` pages and uploading project docs (`README.md`, `CHANGELOG.md`, `LICENSE`, `docs/`, `man/`) to `tty.pt:/var/www/var/software/<slug>`.
   - Added gated software documentation ACL metadata (`private`, `group`, `users`, `bark_app`), `0750` remote directory permissions for private slugs, and preservation of remote `users` ACL files (`38566b5`).
+  - Added `workflow_dispatch` (`repo`, `ref`, `src`, `name`, `category`) to `.github/workflows/docs.yml` for on-demand public docs refreshes without cutting a full release tag.
 - **Automatic `npm/include` & `npm/*.pc` Pre-Pack Sync (`.github/workflows/npm.yml`)**:
   - Synchronizes canonical repository `include/` and `*.pc` files into `npm/` before `npm pack` (`704dc5d`) so published `@tty-pt/*` npm tarballs can never ship drifted C headers or pkg-config metadata.
 
