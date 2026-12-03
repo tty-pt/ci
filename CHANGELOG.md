@@ -7,8 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Reusable Software Docs Publishing Workflow (`.github/workflows/docs.yml`, `.github/workflows/all-in-one.yml`, `scripts/publish-software-docs.sh`, `scripts/test-publish-software-docs.sh`)**:
+  - Added reusable `docs.yml` workflow and `.ttypt-docs` publisher (`bb53a3d`) generating Doxygen `man(3)` pages and uploading project docs (`README.md`, `CHANGELOG.md`, `LICENSE`, `docs/`, `man/`) to `tty.pt:/var/www/var/software/<slug>`.
+  - Added gated software documentation ACL metadata (`private`, `group`, `users`, `bark_app`), `0750` remote directory permissions for private slugs, and preservation of remote `users` ACL files (`38566b5`).
 - **Automatic `npm/include` & `npm/*.pc` Pre-Pack Sync (`.github/workflows/npm.yml`)**:
-  - Synchronizes canonical repository `include/` and `*.pc` files into `npm/` before `npm pack` so published `@tty-pt/*` npm tarballs can never ship drifted C headers or pkg-config metadata.
+  - Synchronizes canonical repository `include/` and `*.pc` files into `npm/` before `npm pack` (`704dc5d`) so published `@tty-pt/*` npm tarballs can never ship drifted C headers or pkg-config metadata.
+
+### Fixed
+- **Version-Sorted Pacman, Winget & Scoop Publishing (`publish/action.yml`)**:
+  - Replaced ASCII glob/sort ordering with `sort -V` / `sort -Vr` across Pacman `repo-add`, Winget `index.json`, and Scoop manifests (`596a5fb`) so double-digit minor versions (e.g. `1.10.0` vs `1.9.1`) never downgrade the live package index.
+- **PID-Qualified Temp Index & Unprovisioned Docs Root Skip (`publish/action.yml`, `scripts/publish-software-docs.sh`)**:
+  - PID-qualified `index.html.tmp.$$` to eliminate concurrent temp-file collisions during parallel publishes and skipped unprovisioned remote docs roots gracefully (`a1bfe27`).
 
 ## [2026-12-02] — 9/9 Cross-Platform Parity & Publish Hardening
 
