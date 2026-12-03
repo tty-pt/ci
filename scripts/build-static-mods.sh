@@ -245,7 +245,9 @@ for mod in $ALL_MODS; do
 	spec_src=""
 	spec_cflags=""
 	if [ -f "$mod_src_dir/Makefile" ]; then
-		spec_out=$(make -s -C "$mod_src_dir" print-static-spec 2>/dev/null || true)
+		mk_inc=""
+		[ -f "$APP_DIR/external/libstele/mk/ttypt/include.mk" ] && mk_inc="-I$APP_DIR/external/libstele/mk"
+		spec_out=$(make -s $mk_inc -C "$mod_src_dir" print-static-spec 2>/dev/null || true)
 		spec_src=$(printf '%s\n' "$spec_out" | sed -n 's/^SRC=//p' | head -n 1)
 		spec_cflags=$(printf '%s\n' "$spec_out" | sed -n 's/^CFLAGS=//p' | head -n 1)
 	fi

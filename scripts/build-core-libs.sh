@@ -45,6 +45,13 @@ if [ "$PLATFORM" != "Linux" ] || [ -n "$CROSS_ARCH" ]; then
 	CROSS_ARG="cross=$PLATFORM"
 fi
 
+MK_INC_ARG=""
+if [ -f "$APP_DIR/external/libstele/mk/ttypt/include.mk" ]; then
+	MK_INC_ARG="-I$APP_DIR/external/libstele/mk"
+elif [ -f "$SYSROOT/include/ttypt/include.mk" ]; then
+	MK_INC_ARG="-I$SYSROOT/include"
+fi
+
 built=0
 for lib in $CORE_LIBS; do
 	dir="$APP_DIR/external/$lib"
@@ -54,7 +61,7 @@ for lib in $CORE_LIBS; do
 	echo "==> [core-libs] Building static $lib for $PLATFORM ($CROSS_ARCH) -> $SYSROOT"
 	rm -f "$dir"/src/*.o "$dir"/src/*.o.d "$dir"/lib/*.a "$dir"/objects-set.mk
 	rc=0
-	make -C "$dir" \
+	make $MK_INC_ARG -C "$dir" \
 		$CROSS_ARG \
 		${CROSS_ARCH:+CROSS_ARCH="$CROSS_ARCH"} \
 		CC="$CC" \
