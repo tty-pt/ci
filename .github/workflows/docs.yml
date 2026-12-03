@@ -108,6 +108,7 @@ jobs:
       - name: Publish software documentation
         shell: sh
         env:
+          INPUT_REPO: ${{ inputs.repo || github.repository }}
           INPUT_NAME: ${{ inputs.name }}
           INPUT_SRC: ${{ inputs.src || '.' }}
           INPUT_CATEGORY: ${{ inputs.category }}
@@ -124,6 +125,9 @@ jobs:
             exit 0
           fi
           set -- --src "$INPUT_SRC" --remote-root "$REMOTE_ROOT"
+          if [ -z "$INPUT_NAME" ] && [ "$INPUT_SRC" = "." ] && [ -n "$INPUT_REPO" ]; then
+            INPUT_NAME="${INPUT_REPO##*/}"
+          fi
           if [ -n "$INPUT_NAME" ] && ! grep -qE '^[[:space:]]*id[[:space:]]*=' "$INPUT_SRC/.ttypt-docs" 2>/dev/null; then
             set -- "$@" --id "$INPUT_NAME"
           fi
