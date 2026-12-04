@@ -307,7 +307,7 @@ runs:
         deps="${{ inputs.deps_apk || inputs.deps }}"
         echo "deps=$deps" > $GITHUB_ENV
 
-        apk add --no-cache doxygen patchelf nodejs
+        apk add --no-cache --upgrade libffi doxygen patchelf nodejs
         if [ -n "$deps" ]; then
           apk add --no-cache $(echo "$deps" | tr ',' ' ')
         fi
