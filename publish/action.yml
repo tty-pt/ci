@@ -545,7 +545,9 @@ runs:
           ls -nlT >index.txt
 
           chmod 644 index.txt
-          sha256 -b *.tgz > SHA256
+          sha256 -b *.tgz > SHA256.tmp.$$
+          chmod 644 SHA256.tmp.$$
+          mv -f SHA256.tmp.$$ SHA256
           doas /usr/local/sbin/ci-sign-repo
 
           echo "✅ OpenBSD package index created at $TARGET/index.txt"
